@@ -1,0 +1,443 @@
+<?php
+
+namespace App\Http\Controllers\Supplychain;
+
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use App\Http\Controllers\Controller;
+use Illuminate\Support\Facades\Schema;
+use Symfony\Component\HttpFoundation\StreamedResponse;
+
+class MovimentacaoMercadoriasController extends Controller
+{
+    /** Retorna o primeiro nome de coluna existente na tabela. */
+    private function firstCol(string $table, array $candidates, string $fallback): string
+    {
+        foreach ($candidates as $c) {
+            if (Schema::hasColumn($table, $c)) return $c;
+        }
+        return $fallback; // último recurso
+    }
+
+    /** COALESCE de possíveis códigos do produto (só usa colunas que existem). */
+    private function skuExpr(): string
+    {
+        $cands = ['sku', 'ean', 'ean_trib', 'cod_forn_nota'];
+        $parts = [];
+        foreach ($cands as $c) if (Schema::hasColumn('produtos', $c)) $parts[] = "NULLIF(p.`{$c}`,'')";
+        return empty($parts) ? 'p.id' : ('COALESCE(' . implode(', ', $parts) . ', p.id)');
+    }
+    private function prodNameExpr(): string
+    {
+        $parts = [];
+        if (Schema::hasColumn('produtos', 'apelido'))        $parts[] = "NULLIF(p.`apelido`,'')";
+        if (Schema::hasColumn('produtos', 'nome_descricao')) $parts[] = "NULLIF(p.`nome_descricao`,'')";
+        return empty($parts) ? "CONCAT('Produto #', p.id)"
+            : ('COALESCE(' . implode(', ', $parts) . ", CONCAT('Produto #', p.id))");
+    }
+
+    public function index(Request $request)
+    {
+        // filtros default (últimos 30 dias)
+        $defaults = [
+            'de'        => now()->subDays(30)->format('Y-m-d'),
+            'ate'       => now()->format('Y-m-d'),
+            'tipo'      => null,         // 'E' ou 'S'
+            'produto'   => null,         // id_produto
+            'deposito'  => null,
+            'galpao'    => null,
+            'local'     => null,
+            'pedido'    => null,         // id_pedido
+        ];
+
+        return view('supplychain.relatorios.movimentacao_mercadorias', compact('defaults'));
+    }
+
+    /**
+     * Retorna JSON para DataTables com filtros.
+     */
+    public function datatable(Request $request)
+    {
+        $table        = 'lancamento_estoque_nv';
+        $hasDataMov   = Schema::hasColumn($table, 'data_movimento');
+        // Sempre usar o fallback quando data_movimento for NULL
+        $dateExpr     = $hasDataMov
+            ? "COALESCE(l.data_movimento, l.created_at)"
+            : "l.created_at";
+
+        // filtros
+        $de       = $request->input('de');
+        $ate      = $request->input('ate');
+        $tipo     = $request->input('tipo');            // 'E' | 'S' | 'T'
+        $produto  = (int) $request->input('produto');   // compat: por ID
+        $sku      = trim((string) $request->input('sku'));
+        $deposito = (int) $request->input('deposito');
+        $galpao   = (int) $request->input('galpao');
+        $local    = (int) $request->input('local');
+        $pedido   = (int) $request->input('pedido');
+
+        // helpers de produto
+        $skuExpr  = "COALESCE(NULLIF(p.sku,''), NULLIF(p.ean,''), NULLIF(p.ean_trib,''), NULLIF(p.cod_forn_nota,''), p.id)";
+        $nameExpr = "COALESCE(NULLIF(p.apelido,''), NULLIF(p.nome_descricao,''), CONCAT('Produto #', p.id))";
+
+        $q = DB::table("$table as l")
+            ->leftJoin('produtos as p', 'p.id', '=', 'l.produto_id')
+
+            // ponto único (E/S)
+            ->leftJoin('depositos as d', 'd.id', '=', 'l.deposito_id')
+            ->leftJoin('galpoes   as g', 'g.id', '=', 'l.galpao_id')
+            ->leftJoin('locais    as lc', 'lc.id', '=', 'l.local_id')
+
+            // ORIGEM da transferência  ✅ usa transfer_origem_local
+            ->leftJoin('locais   as lcO', 'lcO.id', '=', 'l.local_id')
+            ->leftJoin('galpoes  as gO',  'gO.id',  '=', 'lcO.galpao_id')
+            ->leftJoin('depositos as dO', 'dO.id',  '=', 'gO.deposito_id')
+
+            // DESTINO da transferência (em T o destino está em l.local_id)
+            ->leftJoin('locais   as lcD', 'lcD.id', '=', 'l.local_id')
+            ->leftJoin('galpoes  as gD',  'gD.id',  '=', 'lcD.galpao_id')
+            ->leftJoin('depositos as dD', 'dD.id',  '=', 'gD.deposito_id')
+
+            ->leftJoin('pedido_compra as pc', 'pc.id', '=', 'l.id_pedido')
+
+            ->select([
+                'l.id',
+                DB::raw("$dateExpr as created_at"),
+                'l.tipo',
+
+                // >>> AQUI: regra de rótulo do tipo (cobre ambas as colunas e trata NULL)
+                DB::raw("
+  CASE
+    -- sua regra estrita primeiro
+    WHEN l.tipo = 'T' AND l.transfer_origem_local = 2 THEN 'Transferência (Destino)'
+    WHEN l.tipo = 'S' AND l.transfer_dest_local   = 1 THEN 'Transferência (Origem)'
+
+    -- fallback robusto: se houver vínculo de origem/destino, classifica mesmo que o número não seja o esperado
+    WHEN l.tipo = 'T' AND l.transfer_origem_local IS NOT NULL THEN 'Transferência (Destino)'
+    WHEN l.tipo = 'S' AND l.transfer_dest_local   IS NOT NULL THEN 'Transferência (Origem)'
+
+    -- E/S puras
+    WHEN l.tipo = 'S' AND l.transfer_dest_local IS NULL AND l.transfer_origem_local IS NULL THEN 'Saída'
+    WHEN l.tipo = 'E' AND l.transfer_dest_local IS NULL AND l.transfer_origem_local IS NULL THEN 'Entrada'
+
+    -- fallback final por tipo
+    WHEN l.tipo = 'E' THEN 'Entrada'
+    WHEN l.tipo = 'S' THEN 'Saída'
+    WHEN l.tipo = 'T' THEN 'Transferência'
+    ELSE l.tipo
+  END as tipo_label
+"),
+
+                DB::raw('(COALESCE(l.qtd,0)+0) as qtd'),
+                DB::raw('(COALESCE(l.valor_total,0)+0) as valor_total'),
+                'l.produto_id',
+                'l.deposito_id',
+                'l.galpao_id',
+                'l.local_id',
+                'l.id_pedido',
+                'l.transfer_origem_local',
+                'l.transfer_dest_local',
+                DB::raw("$skuExpr  as sku"),
+                DB::raw("$nameExpr as produto"),
+
+                DB::raw("
+              CASE
+                WHEN l.tipo = 'T' THEN COALESCE(dD.nome, dO.nome, d.nome)
+                ELSE d.nome
+              END as deposito
+            "),
+                DB::raw("
+              CASE
+                WHEN l.tipo = 'T' THEN COALESCE(gD.nome, gO.nome, g.nome)
+                ELSE g.nome
+              END as galpao
+            "),
+                DB::raw("
+              CASE
+                WHEN l.tipo = 'T' THEN COALESCE(
+                  lcD.codigo, lcD.local, CONCAT('Local #', lcD.id),
+                  lcO.codigo, lcO.local, CONCAT('Local #', lcO.id),
+                  lc.codigo,  lc.local,  CONCAT('Local #',  lc.id)
+                )
+                ELSE COALESCE(lc.codigo, lc.local, CONCAT('Local #', lc.id))
+              END as local
+            "),
+                DB::raw('pc.dt_pedido_compra as dt_pedido'),
+            ]);
+
+        // período (usa COALESCE)
+        if ($de)  $q->whereDate(DB::raw($dateExpr), '>=', $de);
+        if ($ate) $q->whereDate(DB::raw($dateExpr), '<=', $ate);
+
+        // demais filtros
+        if ($tipo) $q->where('l.tipo', $tipo);
+
+        if ($sku !== '') {
+            $q->where('p.sku', $sku);
+            // ou LIKE se quiser parcial
+            // $q->whereRaw('LOWER(p.sku) LIKE ?', ['%'.strtolower($sku).'%']);
+        } elseif ($produto) {
+            $q->where('l.produto_id', $produto);
+        }
+
+        if ($deposito) $q->where('l.deposito_id', $deposito);
+        if ($galpao)   $q->where('l.galpao_id',   $galpao);
+        if ($local)    $q->where('l.local_id',    $local);
+        if ($pedido)   $q->where('l.id_pedido',   $pedido);
+
+        $q->orderByDesc(DB::raw($dateExpr))
+            ->orderByDesc('l.id');
+
+        $rows = $q->paginate(50);
+
+        // ===== Totais (E/S puras), também usando o mesmo filtro de data =====
+        $sum = DB::table("$table as l")->selectRaw("
+        SUM(CASE
+              WHEN l.tipo = 'E'
+               AND l.transfer_dest_local   IS NULL
+               AND l.transfer_origem_local IS NULL
+              THEN COALESCE(l.qtd,0) ELSE 0
+            END) as total_entradas,
+
+        SUM(CASE
+              WHEN l.tipo = 'S'
+               AND l.transfer_dest_local   IS NULL
+               AND l.transfer_origem_local IS NULL
+              THEN COALESCE(l.qtd,0) ELSE 0
+            END) as total_saidas,
+
+        SUM(CASE WHEN l.tipo = 'T' THEN COALESCE(l.qtd,0) ELSE 0 END) as total_transferencias
+    ");
+
+        if ($de)  $sum->whereDate(DB::raw($dateExpr), '>=', $de);
+        if ($ate) $sum->whereDate(DB::raw($dateExpr), '<=', $ate);
+        if ($tipo) $sum->where('l.tipo', $tipo);
+
+        if ($sku !== '') {
+            $sum->join('produtos as p', 'p.id', '=', 'l.produto_id')
+                ->where('p.sku', $sku);
+        } elseif ($produto) {
+            $sum->where('l.produto_id', $produto);
+        }
+
+        if ($deposito) $sum->where('l.deposito_id', $deposito);
+        if ($galpao)   $sum->where('l.galpao_id',   $galpao);
+        if ($local)    $sum->where('l.local_id',    $local);
+        if ($pedido)   $sum->where('l.id_pedido',   $pedido);
+
+        $totais = $sum->first();
+
+        // dd($rows->items());
+
+        return response()->json([
+            'data' => $rows->items(),
+            'pagination' => [
+                'total'        => $rows->total(),
+                'per_page'     => $rows->perPage(),
+                'current_page' => $rows->currentPage(),
+                'last_page'    => $rows->lastPage(),
+            ],
+            'totais' => [
+                'entradas'       => (float)($totais->total_entradas ?? 0),
+                'saidas'         => (float)($totais->total_saidas ?? 0),
+                'saldo'          => (float)($totais->total_entradas ?? 0) - (float)($totais->total_saidas ?? 0),
+                'transferencias' => (float)($totais->total_transferencias ?? 0),
+            ],
+        ]);
+    }
+
+
+    public function exportCsv(Request $request): StreamedResponse
+    {
+        $table      = 'lancamento_estoque_nv';
+        $hasDataMov = Schema::hasColumn($table, 'data_movimento');
+        // usa created_at quando data_movimento for NULL
+        $dateExpr   = $hasDataMov
+            ? "COALESCE(l.data_movimento, l.created_at)"
+            : "l.created_at";
+
+        $filename = 'movimentacao_mercadorias_' . now()->format('Ymd_His') . '.csv';
+
+        // expressões já usadas no relatório
+        $skuExpr  = $this->skuExpr();
+        $nameExpr = $this->prodNameExpr();
+
+        // ===== Monta expressão de VALOR do movimento conforme colunas existentes =====
+        // 1) campos de TOTAL (já somados) têm prioridade
+        $totalCandidates = ['valor_total', 'vr_total', 'vl_total', 'total_valor', 'valor_mov', 'vl_mov'];
+        // 2) se houver apenas UNITÁRIO, multiplica pela qtd
+        $unitCandidates  = ['preco_unit', 'valor_unit', 'vl_unit', 'preco', 'valor', 'custo_unit', 'custo_medio', 'custo'];
+
+        $valueParts = [];
+        foreach ($totalCandidates as $c) {
+            if (Schema::hasColumn($table, $c)) $valueParts[] = "l.`{$c}`";
+        }
+        foreach ($unitCandidates as $c) {
+            if (Schema::hasColumn($table, $c)) $valueParts[] = "(l.`{$c}` * l.`qtd`)";
+        }
+        $valorExpr = $valueParts ? ('COALESCE(' . implode(', ', $valueParts) . ', 0)') : '0';
+
+        $stream = function () use ($request, $table, $dateExpr, $skuExpr, $nameExpr, $valorExpr) {
+            $out = fopen('php://output', 'w');
+
+            // Cabeçalho CSV
+            fputcsv($out, [
+                'Data/Hora',
+                'Tipo',
+                'Qtd',
+                'SKU',
+                'Produto',
+                'Depósito',
+                'Galpão',
+                'Local',
+                'Entrada R$',
+                'Saída R$',
+                'Saldo R$',
+            ], ';');
+
+            // Filtros
+            $de       = $request->input('de');
+            $ate      = $request->input('ate');
+            $tipo     = $request->input('tipo');
+            $skuIn    = trim((string)$request->input('sku', ''));
+            $deposito = $request->input('deposito');
+            $galpao   = $request->input('galpao');
+            $local    = $request->input('local');
+
+            $q = DB::table("$table as l")
+                ->leftJoin('produtos as p', 'p.id', '=', 'l.produto_id')
+
+                // ponto único (E/S)
+                ->leftJoin('depositos as d', 'd.id', '=', 'l.deposito_id')
+                ->leftJoin('galpoes   as g', 'g.id', '=', 'l.galpao_id')
+                ->leftJoin('locais    as lc', 'lc.id', '=', 'l.local_id')
+
+                // ORIGEM (usa transfer_origem_local)
+                ->leftJoin('locais   as lcO', 'lcO.id', '=', 'l.transfer_origem_local')
+                ->leftJoin('galpoes  as gO',  'gO.id',  '=', 'lcO.galpao_id')
+                ->leftJoin('depositos as dO', 'dO.id',  '=', 'gO.deposito_id')
+
+                // DESTINO (usa transfer_dest_local)
+                ->leftJoin('locais   as lcD', 'lcD.id', '=', 'l.transfer_dest_local')
+                ->leftJoin('galpoes  as gD',  'gD.id',  '=', 'lcD.galpao_id')
+                ->leftJoin('depositos as dD', 'dD.id',  '=', 'gD.deposito_id')
+
+                ->selectRaw("
+                DATE_FORMAT({$dateExpr},'%d/%m/%Y %H:%i:%s') as created_at,
+
+                /* Regras de rótulo (estrito + fallback robusto) */
+                CASE
+                  WHEN l.tipo = 'T' AND l.transfer_origem_local = 2 THEN 'Transferência (Destino)'
+                  WHEN l.tipo = 'S' AND l.transfer_dest_local   = 1 THEN 'Transferência (Origem)'
+
+                  WHEN l.tipo = 'T' AND l.transfer_origem_local IS NOT NULL THEN 'Transferência (Destino)'
+                  WHEN l.tipo = 'S' AND l.transfer_dest_local   IS NOT NULL THEN 'Transferência (Origem)'
+
+                  WHEN l.tipo = 'S' AND l.transfer_dest_local IS NULL AND l.transfer_origem_local IS NULL THEN 'Saída'
+                  WHEN l.tipo = 'E' AND l.transfer_dest_local IS NULL AND l.transfer_origem_local IS NULL THEN 'Entrada'
+
+                  WHEN l.tipo = 'E' THEN 'Entrada'
+                  WHEN l.tipo = 'S' THEN 'Saída'
+                  WHEN l.tipo = 'T' THEN 'Transferência'
+                  ELSE l.tipo
+                END as tipo,
+
+                l.`qtd` as qtd,
+                {$skuExpr}  as sku,
+                {$nameExpr} as produto,
+
+                /* Exibição: para T prioriza DESTINO; senão, ponto único */
+                CASE
+                  WHEN l.tipo = 'T' THEN COALESCE(dD.nome, dO.nome, d.nome)
+                  ELSE d.nome
+                END as deposito,
+
+                CASE
+                  WHEN l.tipo = 'T' THEN COALESCE(gD.nome, gO.nome, g.nome)
+                  ELSE g.nome
+                END as galpao,
+
+                CASE
+                  WHEN l.tipo = 'T' THEN COALESCE(
+                      lcD.codigo, lcD.local, CONCAT('Local #', lcD.id),
+                      lcO.codigo, lcO.local, CONCAT('Local #', lcO.id),
+                      lc.codigo,  lc.local,  CONCAT('Local #',  lc.id)
+                  )
+                  ELSE COALESCE(lc.codigo, lc.local, CONCAT('Local #', lc.id))
+                END as local,
+
+                /* Valores financeiros: só E/S puras contam */
+                CASE
+                  WHEN l.tipo = 'E'
+                   AND l.transfer_dest_local   IS NULL
+                   AND l.transfer_origem_local IS NULL
+                  THEN {$valorExpr} ELSE 0 END as entrada_rs,
+
+                CASE
+                  WHEN l.tipo = 'S'
+                   AND l.transfer_dest_local   IS NULL
+                   AND l.transfer_origem_local IS NULL
+                  THEN {$valorExpr} ELSE 0 END as saida_rs
+            ");
+
+            // Período (mesmo expr da seleção)
+            if ($de)  $q->whereDate(DB::raw($dateExpr), '>=', $de);
+            if ($ate) $q->whereDate(DB::raw($dateExpr), '<=', $ate);
+
+            // Tipo
+            if ($tipo) $q->where('l.tipo', $tipo);
+
+            // Produto por SKU/códigos (ou por ID se forem só dígitos)
+            if ($skuIn !== '') {
+                if (ctype_digit($skuIn)) {
+                    $q->where('l.produto_id', (int)$skuIn);
+                } else {
+                    $q->where(function ($w) use ($skuIn) {
+                        $w->where('p.sku', $skuIn)
+                            ->orWhere('p.ean', $skuIn)
+                            ->orWhere('p.ean_trib', $skuIn)
+                            ->orWhere('p.cod_forn_nota', $skuIn);
+                    });
+                }
+            }
+
+            if ($deposito) $q->where('l.deposito_id', $deposito);
+            if ($galpao)   $q->where('l.galpao_id',   $galpao);
+            if ($local)    $q->where('l.local_id',    $local);
+
+            $q->orderByDesc(DB::raw($dateExpr))
+                ->orderByDesc('l.id');
+
+            // Stream em chunks
+            $q->chunk(1000, function ($rows) use ($out) {
+                foreach ($rows as $r) {
+                    $entrada = (float)($r->entrada_rs ?? 0);
+                    $saida   = (float)($r->saida_rs   ?? 0);
+                    $saldo   = $entrada - $saida;
+
+                    $fmt = fn($v) => 'R$ ' . number_format((float)$v, 2, ',', '.');
+
+                    fputcsv($out, [
+                        (string)$r->created_at,
+                        $r->tipo,
+                        (float)$r->qtd,
+                        $r->sku,
+                        $r->produto,
+                        $r->deposito,
+                        $r->galpao,
+                        $r->local,
+                        $fmt($entrada),
+                        $fmt($saida),
+                        $fmt($saldo),
+                    ], ';');
+                }
+            });
+
+            fclose($out);
+        };
+
+        return response()->streamDownload($stream, $filename, [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+        ]);
+    }
+}

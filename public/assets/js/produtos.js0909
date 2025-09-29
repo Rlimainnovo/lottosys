@@ -1,0 +1,722 @@
+$(function () {
+    "use strict";
+
+    $(document).ready(function () {
+
+        const routeEditarProd = window.routeEditarProd;
+        const routeViewProd = window.routeViewProd;
+
+        $("#produtos-pill-tab").click(function () {
+
+            $("#retorno_prods").load('produtos_index', function () {
+
+                $("#produtos").DataTable({
+                    columnDefs: [{ 
+                                    targets: [0, 1, 2, 3, 4], className: 'dt-body-left' 
+
+                                },{
+                        orderable: false,
+                        render: $.fn.dataTable.render.select(),
+                       
+                    },],
+
+                    order: [
+                        [0, "desc"]
+                    ],
+                    scrollCollapse: true,
+                    searchable: true,
+                    pageLength: 30,
+                    responsive: false,
+                    lengthMenu: [10, 15, 20, 25],
+                    details: false,
+                    autoWidth: false,
+                    layout: {
+                        topStart: {
+                            buttons: [
+                            {
+                                extend: "csv",
+                                className: "btn btn-outline-primary",
+                                title: 'Relatorio Produtos',
+                                exportOptions: {
+                                        columns: [0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32]
+                                    }
+                            },
+                            {
+                                extend: "excel",
+                                className: "btn btn-outline-primary",
+                                title: 'Relatorio Produtos',
+                                 exportOptions: {
+                                        columns: [0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32]
+                                    }
+                            },
+                            ],
+                        },
+                        topEnd: {
+                            search: {
+                                placeholder: "Search here...",
+                            },
+                        },
+                    },
+                });
+
+
+            });
+        });
+
+
+        //aqui é para pegar o evento do link de editar ou delete
+        $(document).on('click', '.link-editar-prod', function () {
+            //alert('editar');
+            const id_prod = $(this).data('id');
+            const url_edit_prod = routeEditarProd.replace('__ID__', id_prod);
+
+            $('#retorno_prods').load(url_edit_prod, function (response, status, xhr) {
+                $("#textoTituloProdView").append('Visualizar -  Fornecedor');
+                if (status === "error") {
+                    alert("Erro ao carregar a edição: " + xhr.status + " " + xhr.statusText);
+                }
+            });
+        });
+
+        $(document).on('click', '.link-view-prod', function () {
+            //alert('entrou view');
+            const id_view_prod = $(this).data('id');
+            const url_view_prod = routeViewProd.replace('__ID__', id_view_prod);
+
+            console.log(url_view_prod);
+
+            $('#retorno_prods').load(url_view_prod, function (response, status, xhr) {
+                  $("#textoTituloProdView").append('Visualizar - Produtos');
+                   document.getElementById('btn_salvar_Prod').style.display = 'none';
+                if (status === "error") {
+                    alert("Erro ao carregar a edição: " + xhr.status + " " + xhr.statusText);
+                }
+            });
+        });
+    });
+
+});
+//
+
+function getValueProd(element) {
+
+   //alert('entrou status');
+
+    var isChecked = document.getElementById("omycheckboxprod").checked;
+    var status;
+    var textswal;
+
+    if (isChecked) {
+        status = 1;
+        textswal = "Ativo";
+    } else {
+        status = 2;
+        textswal = "Inativo";
+    }
+
+    const idcustoexcluir = element.getAttribute("data-id");
+    var textswal;
+
+    Swal.fire({
+        title: "você tem Certeza ?",
+        text: "Este Produto ficará " + textswal,
+        icon: "warning",
+        showCancelButton: true,
+        confirmButtonColor: "#16C7F9",
+        cancelButtonColor: "#FC4438",
+        confirmButtonText: "Sim, " + textswal,
+    }).then((result) => {
+        if (result.isConfirmed) {
+
+            $.ajax({
+                type: "GET",
+                data: {
+                    id: idcustoexcluir,
+                    status: status
+                },
+                url: "delete_produtos",
+                success: function (data) {
+                    Swal.fire({
+                        title: "Sucesso!",
+                        text: "",
+                        icon: "success",
+                        timer: 1000,
+                        showConfirmButton: false
+                    }).then(() => {
+                        VoltarProd();
+                    });
+                    console.log(data.success);
+                },
+                error: function (error) {
+                    Swal.fire({
+                        title: "Erro!",
+                        text: "Ocorreu um erro ao salvar os dados.",
+                        icon: "error",
+                        showConfirmButton: true
+                    });
+                    console.log(error);
+                }
+            });
+        }
+    });
+}
+
+
+function pegarDadosForn(element) {
+
+    var idforn_prod = $('#forn_prod').val();
+
+    $.ajax({
+        url: "pegar_fornecedor",
+        type: "GET",
+        dataType: 'json',
+        data: {
+            idforn_prod: idforn_prod
+        },
+        success: function (data) {
+
+            //console.log('fornecedor');
+            console.log(data);
+
+            if (data != null) {
+
+                var data = data.dadosFornecedor;
+                // var doc = data.retorno_doc;
+
+                console.log(data.retorno_doc);
+
+                $('#id_forn_prod').val(data.id_fornecedor);
+                $('#nome_forn_prod').val(data.nome);
+                $('#cnpj_prod').val(data.cnpj);
+                $('#insc_prod').val(data.inscricao_estadual);
+
+                $('#end_forn_prod').val(data.endereco);
+                $('#cep_forn_prod').val(data.cep);
+                $('#bairro_forn_prod').val(data.bairro);
+                $('#tel_forn_prod').val(data.telefone);
+            }
+
+            //console.log(data);
+
+        },
+        error: function (error) {
+            alert("error");
+        }
+    });
+}
+
+function initAutocompleteNCM() {
+
+    const input = document.getElementById('ncmprod');
+    const list = document.getElementById('autocomplete-list');
+
+    if (!input || !list) {
+        console.warn("Campo NCM ou lista de autocomplete não encontrados.");
+        return;
+    }
+
+    // Função para buscar o JSON
+    async function fetchNCMData() {
+        try {
+            const response = await fetch('/json/Tabela_NCM_Vigente_20250115.json'); // Caminho do JSON
+            const data = await response.json();
+            return data.Nomenclaturas; // Retorna a lista de nomenclaturas
+        } catch (error) {
+            console.error('Erro ao buscar dados NCM:', error);
+            alert(error)
+            return [];
+        }
+    }
+
+    // Função para filtrar e exibir sugestões
+    async function showSuggestions(query) {
+        const ncmData = await fetchNCMData();
+        const filteredData = ncmData.filter(item => {
+            return item.Codigo.includes(query) || item.Descricao.toLowerCase().includes(query.toLowerCase());
+        });
+
+        list.innerHTML = ''; // Limpa a lista de sugestões
+
+        filteredData.forEach(item => {
+            const listItem = document.createElement('li');
+            listItem.classList.add('list-group-item');
+            listItem.style.cursor = 'pointer';
+            listItem.textContent = `${item.Codigo} - ${item.Descricao}`;
+            listItem.addEventListener('click', function () {
+                input.value = `${item.Codigo} - ${item.Descricao}`;
+                list.style.display = 'none';
+            });
+            list.appendChild(listItem);
+        });
+
+        if (filteredData.length > 0) {
+            list.style.display = 'block';
+        } else {
+            list.style.display = 'none';
+        }
+    }
+
+    // Evento de input
+    input.addEventListener('input', function () {
+        const query = input.value;
+        if (query.length > 0) {
+            showSuggestions(query);
+        } else {
+            list.style.display = 'none';
+        }
+    });
+
+    // Evento para fechar a lista de sugestões ao clicar fora
+    document.addEventListener('click', function (event) {
+        if (!input.contains(event.target) && !list.contains(event.target)) {
+            list.style.display = 'none';
+        }
+    });
+}
+
+// Executa automaticamente no carregamento tradicional sem o load
+document.addEventListener('DOMContentLoaded', function () {
+    initAutocompleteNCM();
+});
+
+// acessível globalmente para execução manual, se necessário
+window.initAutocompleteNCM = initAutocompleteNCM;
+
+
+function CadProdutos() {
+    //alert('teste');
+    $("#retorno_prods").load('produtos_cad');
+}
+
+function format_prod(d) {
+    // console.log(d);
+    // d is the original data object for the row
+    return `
+                <table cellpadding="5" cellspacing="0" border="0" style="padding-left:50px;">
+                <tr>
+                <td>Contribuinte:</td>
+                <td>${d.indicadorie}</td>
+                </tr>
+                <tr>
+                <td>Fantasia:</td>
+                <td>${d.nome}</td>
+                </tr>
+                <tr>
+                <td>Tipo Pessoa:</td>
+                <td>${d.tipo_fornecedor}</td>
+                </tr>
+                <tr>
+                <td>Documento:</td>
+                <td>${d.cnpj}</td>
+                <td>${d.cpf}</td>
+                </tr>
+                <tr>
+                <td>Contribuinte:</td>
+                <td></td>
+                </tr>
+                <tr>
+                <td>Inscrição Estadual:</td>
+                <td>${d.inscricao_estadual}</td>
+                </tr>
+                <tr>
+                <td>Rg:</td>
+                <td>${d.rg}</td>
+                </tr>
+                <tr>
+                <td>Orgão Emissor:</td>
+                <td>${d.orgao_emissor}</td>
+                </tr>
+                <tr>
+                <td>Cep:</td>
+                <td>${d.cep}</td>
+                </tr>
+                <tr>
+                <td>Endereço:</td>
+                <td>${d.endereco}</td>
+                </tr>
+                <tr>
+                <td>Número:</td>
+                <td>${d.numero}</td>
+                </tr>
+                <tr>
+                <td>Bairro:</td>
+                <td>${d.bairro}</td>
+                </tr>
+                <tr>
+                <td>Uf:</td>
+                <td>${d.uf}</td>
+                </tr>
+                <tr>
+                <td>Cidade:</td>
+                <td>${d.cidade}</td>
+                </tr>
+                <tr>
+                <td>Ponto Referência:</td>
+                <td>${d.complemento}</td>
+                </tr>
+                <tr>
+                <td>Distrito:</td>
+                <td>${d.distrito}</td>
+                </tr>
+                <tr>
+                <td>Nome Responsável:</td>
+                <td>${d.informacao_contato}</td>
+                </tr>
+                <tr>
+                <td>Telefone:</td>
+                <td>${d.telefone}</td>
+                </tr>
+                <tr>
+                <td>E-mail:</td>
+                <td>${d.email}</td>
+                </tr>
+                <tr>
+                <td>Celular:</td>
+                <td>${d.celular}</td>
+                </tr>
+                <tr>
+                <td>Nome Contato Adicional:</td>
+                <td>${d.nomead}</td>
+                </tr>
+                <tr>
+                <td>E-mail:</td>
+                <td>${d.emailad}</td>
+                </tr>
+                 <tr>
+                <td>Celular:</td>
+                <td>${d.celularad}</td>
+                </tr>
+                 <tr>
+                <td>Observação:</td>
+                <td>${d.obs}</td>
+                </tr>
+            </table>`;
+}
+
+function VoltarProd() {
+
+    const routeEditarProd = "{{ route('edit_produtos', ['id' => '__ID__']) }}";
+    $("#retorno_prods").load('produtos_index', function () {
+
+                $("#produtos").DataTable({
+                    columnDefs: [{ 
+                                    targets: [0, 1, 2, 3, 4], className: 'dt-body-left' 
+
+                                },{
+                        orderable: false,
+                        render: $.fn.dataTable.render.select(),
+                       
+                    },],
+
+                    order: [
+                        [0, "desc"]
+                    ],
+                    scrollCollapse: true,
+                    searchable: true,
+                    pageLength: 30,
+                    responsive: false,
+                    lengthMenu: [10, 15, 20, 25],
+                    details: false,
+                    autoWidth: false,
+                    layout: {
+                        topStart: {
+                            buttons: [
+                            {
+                                extend: "csv",
+                                className: "btn btn-outline-primary",
+                                title: 'Relatorio Produtos',
+                                exportOptions: {
+                                        columns: [0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32]
+                                    }
+                            },
+                            {
+                                extend: "excel",
+                                className: "btn btn-outline-primary",
+                                title: 'Relatorio Produtos',
+                                 exportOptions: {
+                                        columns: [0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32]
+                                    }
+                            },
+                            ],
+                        },
+                        topEnd: {
+                            search: {
+                                placeholder: "Search here...",
+                            },
+                        },
+                    },
+                });
+
+
+            });
+
+}
+
+function cad_produtos(element) {
+
+    //alert('cadprodutos');
+
+    // Captura os valores dos campos   
+    var desc_prod = $("#desc_prod").val();
+    var codigosku_prod = $("#codigosku_prod").val();
+    var apelido_prod = $("#apelido_prod").val();
+    var forn_prod = $("#forn_prod").val();
+    var id_tipo_itemprod = $("#id_tipo_itemprod").val();
+    var ncmprod = $("#ncmprod").val();
+    var cestprod = $("#cestprod").val();
+    var icms_prod = $("#icms_prod").val();
+    var ipi_prod = $("#ipi_prod").val();
+    var pis_prod = $("#pis_prod").val();
+    var cofins_prod = $("#cofins_prod").val();
+    var icmsst_prod = $("#icmsst_prod").val();
+    var piscoMonofasico_prod = $("#piscoMonofasico_prod").val();
+    var id_origem_tributoprod = 0;
+    var distrito_prod = $("#distrito_prod").val();
+    var vendedor_prod = $("#vendedor_prod").val();
+    var cod_forn_prod = $("#cod_forn_prod").val();
+    var id_unidadeprod = $("#id_unidadeprod").val();
+    var estoque_min = $("#estoque_min").val();
+    var estoque_max = $("#estoque_max").val();
+    var prazo_rep = $("#prazo_rep").val();
+    var status_prod = $("#status_prod").val();
+    var valor_prod = $("#valor_prod").val();
+    var obs_prod = $("#obs_prod").val();
+    var csrfToken = $('meta[name="csrf-token"]').attr('content');
+
+    // Validação de formulário
+    const form = $('#formProdutos');
+    if (!form[0].checkValidity()) {
+        form.addClass('was-validated');
+        return;
+    }
+
+    Swal.fire({
+        title: "Tem certeza?",
+        icon: "warning",
+        showCancelButton: true,
+        confirmButtonText: "Salvar!",
+    }).then((result) => {
+        if (result.isConfirmed) {
+
+            var formData = new FormData();
+
+            // Adiciona todos os campos           
+            formData.append('desc_prod', desc_prod);
+            formData.append('obs_prod', obs_prod);
+            formData.append('codigosku_prod', codigosku_prod);
+            formData.append('apelido_prod', apelido_prod);
+            formData.append('forn_prod', forn_prod);
+            formData.append('cod_forn_prod', cod_forn_prod);
+            formData.append('id_tipo_itemprod', id_tipo_itemprod);
+            formData.append('ncmprod', ncmprod);
+            formData.append('cestprod', cestprod);
+            formData.append('icms_prod', icms_prod);
+            formData.append('ipi_prod', ipi_prod);
+            formData.append('pis_prod', pis_prod);
+            formData.append('cofins_prod', cofins_prod);
+            formData.append('icmsst_prod', icmsst_prod);
+            formData.append('piscoMonofasico_prod', piscoMonofasico_prod);
+            formData.append('id_origem_tributoprod', id_origem_tributoprod);
+            formData.append('distrito_prod', distrito_prod);
+            formData.append('vendedor_prod', vendedor_prod);
+            formData.append('id_unidadeprod', id_unidadeprod);
+            formData.append('estoque_min', estoque_min);
+            formData.append('estoque_max', estoque_max);
+            formData.append('prazo_rep', prazo_rep);
+            formData.append('status_prod', status_prod);
+            formData.append('valor_prod', valor_prod);
+
+            // Adiciona imagem manualmente
+            var imagemprod = $('#imagemprod')[0].files[0];
+            if (imagemprod) {
+                formData.append('imagemprod', imagemprod);
+            }
+
+
+            $.ajax({
+                type: "POST",
+                url: "create_produtos",
+                headers: {
+                    'X-CSRF-TOKEN': csrfToken
+                },
+                data: formData,
+                processData: false,
+                contentType: false,
+                success: function (data) {
+                    Swal.fire({
+                        title: "Sucesso!",
+                        text: "Produtos Inserido com sucesso!",
+                        icon: "success",
+                        timer: 1000,
+                        showConfirmButton: false
+                    }).then(() => {
+                        VoltarProd();
+                    });
+                },
+                error: function (error) {
+                    Swal.fire({
+                        title: "Erro!",
+                        text: "Ocorreu um erro ao salvar os dados.",
+                        icon: "error",
+                        showConfirmButton: true
+                    });
+                }
+            });
+        }
+    });
+}
+
+function EditProd(element) {
+
+   //alert("EditProd");
+
+    // Captura os valores dos campos
+    var idprodutos = $("#idprodutos").val();// Captura os valores dos campos   
+    var obs_prod = $("#obs_prod").val();
+    var desc_prod = $("#desc_prod").val();
+    var codigosku_prod = $("#codigosku_prod").val();
+    var apelido_prod = $("#apelido_prod").val();
+    var forn_prod = $("#forn_prod").val();
+    var id_tipo_itemprod = $("#id_tipo_itemprod").val();
+    var ncmprod = $("#ncmprod").val();
+    var cestprod = $("#cestprod").val();
+    var icms_prod = $("#icms_prod").val();
+    var ipi_prod = $("#ipi_prod").val();
+    var pis_prod = $("#pis_prod").val();
+    var cofins_prod = $("#cofins_prod").val();
+    var icmsst_prod = $("#icmsst_prod").val();
+    var piscoMonofasico_prod = $("#piscoMonofasico_prod").val();
+    var id_origem_tributoprod = 0;
+    var distrito_prod = $("#distrito_prod").val();
+    var vendedor_prod = $("#vendedor_prod").val();
+    var cod_forn_prod = $("#cod_forn_prod").val();
+    var id_unidadeprod = $("#id_unidadeprod").val();
+    var estoque_min = $("#estoque_min").val();
+    var estoque_max = $("#estoque_max").val();
+    var prazo_rep = $("#prazo_rep").val();
+    var status_prod = $("#status_prod").val();
+    var valor_prod = $("#valor_prod").val();
+    var csrfToken = $('meta[name="csrf-token"]').attr('content');
+
+    // Validação de formulário
+    const form = $('#formEditProdutos');
+    if (!form[0].checkValidity()) {
+        form.addClass('was-validated');
+        return;
+    }
+
+    Swal.fire({
+        title: "Tem certeza?",
+        icon: "warning",
+        showCancelButton: true,
+        confirmButtonText: "Salvar!",
+    }).then((result) => {
+        if (result.isConfirmed) {
+
+            var formData = new FormData();
+
+            // Adiciona todos os campos           
+            formData.append('idprodutos', idprodutos);
+            formData.append('obs_prod', obs_prod);
+            formData.append('desc_prod', desc_prod);
+            formData.append('codigosku_prod', codigosku_prod);
+            formData.append('apelido_prod', apelido_prod);
+            formData.append('forn_prod', forn_prod);
+            formData.append('cod_forn_prod', cod_forn_prod);
+            formData.append('id_tipo_itemprod', id_tipo_itemprod);
+            formData.append('ncmprod', ncmprod);
+            formData.append('cestprod', cestprod);
+            formData.append('icms_prod', icms_prod);
+            formData.append('ipi_prod', ipi_prod);
+            formData.append('pis_prod', pis_prod);
+            formData.append('cofins_prod', cofins_prod);
+            formData.append('icmsst_prod', icmsst_prod);
+            formData.append('piscoMonofasico_prod', piscoMonofasico_prod);
+            formData.append('id_origem_tributoprod', id_origem_tributoprod);
+            formData.append('distrito_prod', distrito_prod);
+            formData.append('vendedor_prod', vendedor_prod);
+            formData.append('id_unidadeprod', id_unidadeprod);
+            formData.append('estoque_min', estoque_min);
+            formData.append('estoque_max', estoque_max);
+            formData.append('prazo_rep', prazo_rep);
+            formData.append('status_prod', status_prod);
+            formData.append('valor_prod', valor_prod);
+
+            // Adiciona imagem manualmente
+            var imagemprod = $('#imagemprod')[0].files[0];
+            if (imagemprod) {
+                formData.append('imagemprod', imagemprod);
+            }
+
+            $.ajax({
+                type: "POST",
+                url: "update_produtos",
+                headers: {
+                    'X-CSRF-TOKEN': csrfToken
+                },
+                data: formData,
+                processData: false,
+                contentType: false,
+                success: function (data) {
+                    Swal.fire({
+                        title: "Sucesso!",
+                        text: "Produtos atualizado com sucesso!",
+                        icon: "success",
+                        timer: 1000,
+                        showConfirmButton: false
+                    }).then(() => {
+                        VoltarProd();
+                    });
+                },
+                error: function (error) {
+                    Swal.fire({
+                        title: "Erro!",
+                        text: "Ocorreu um erro ao salvar os dados.",
+                        icon: "error",
+                        showConfirmButton: true
+                    });
+                }
+            });
+        }
+
+    });
+}
+
+function AcessarEditProd(element) {
+
+   //alert("readonly");
+
+    $("#obs_prod").prop('readonly', false);
+    $("#desc_prod").prop('readonly', false);
+    $("#codigosku_prod").prop('disabled', false);
+    $("#apelido_prod").prop('readonly', false);
+    $("#forn_prod").prop('disabled', false);
+    $("#ncmprod").prop('readonly', false);
+    $("#cestprod").prop('readonly', false);
+    $("#icms_prod").prop('readonly', false);
+    $("#ipi_prod").prop('readonly', false);
+    $("#pis_prod").prop('readonly', false);
+    $("#cofins_prod").prop('readonly', false);
+    $("#icmsst_prod").prop('readonly', false);
+    $("#piscoMonofasico_prod").prop('readonly', false);
+    $("#vendedor_prod").prop('readonly', false);
+    $("#distrito_prod").prop('readonly', false);
+    $("#cod_forn_prod").prop('readonly', false);
+    $("#estoque_min").prop('readonly', false);
+    $("#id_unidadeprod").prop('disabled', false);
+    $("#estoque_max").prop('readonly', false);
+    $("#prazo_rep").prop('readonly', false);
+    $("#status_prod").prop('disabled', false);
+    $("#valor_prod").prop('readonly', false);
+    $("#id_tipo_itemprod").prop('disabled', false);
+
+    $("#textoTituloProdView").remove();
+    $("#textoTituloProd").append('Editar Produtos');
+
+    document.getElementById('btn_alterar_Prod').style.display = 'none';
+    document.getElementById('btn_salvar_Prod').style.display = '';
+}
+
+
+
+

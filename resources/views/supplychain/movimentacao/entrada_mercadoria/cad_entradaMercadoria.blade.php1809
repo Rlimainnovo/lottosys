@@ -1,0 +1,1022 @@
+ <div class="container-fluid">
+     <div class="row project-cards">
+         <div class="col-md-12 project-list">
+             <div class="card">
+                 <div class="card-header">
+                     <div class="header-top">
+                         <h5 class="m-0">Entrada de Mercadorias</h5>
+                     </div>
+                 </div>
+                 <div class="card-body">
+                     <div class="row g-3">
+                         <form class="theme-form needs-validation" novalidate="" id="formEntradaMerc"
+                             name="formEntradaMerc" method="POST" enctype="multipart/form-data">
+                             @csrf
+                             <input type="hidden" name="numnfe" id="numnfe" value="">
+                             <div class="row g-3">
+                                 <div class="col-md-1 mb-3">
+                                     <div class="card-wrapper  rounded-3 checkbox-checked">
+                                         <label class="d-block" for="manual"></label>
+                                         <input class="radio_animated" id="manual" type="radio"
+                                             name="entrada-estoque" value="manual" required=""
+                                             onchange="mostraCamposEntrada(this)">Manual
+                                         <label class="d-block" for="automatico"></label>
+                                         <input class="radio_animated" id="automatico" type="radio"
+                                             name="entrada-estoque" value="automatico" required=""
+                                             onchange="mostraCamposEntrada(this)">Automática
+
+                                     </div>
+                                 </div>
+                                 <div class="col-md-1  mb-3" id="pedidocompra">
+                                     <label class="form-label" for="n_ped_compra">N° Pedido Compra</label>
+                                     <select class="form-select" id="n_ped_compra" name="n_ped_compra" required="">
+                                         <option value=""></option>
+                                         @foreach ($pedidos_compra as $p)
+                                             <option value="{{ $p->id }}">{{ $p->id }}</option>
+                                         @endforeach
+                                     </select>
+                                 </div>
+                                 <div class="col-md-3 mb-3" id="xmlnfe">
+                                     <label class="form-label" for="n_ped_compra_automatico">XML Nota Fiscal</label>
+                                     <div class="input-group">
+                                         <input class="form-control" id="arquivo_nfe" name="arquivo_nfe" type="file"
+                                             aria-describedby="inputGroupFileAddon04" aria-label="Upload">
+                                     </div>
+                                 </div>
+
+                                 <div class="col-md-2 mb-3" id="divstatusconf" style="display: none;">
+                                     <label class="col-form-label pt-0" for="status_conf">Status Conferência</label>
+                                     <select class="form-select" id="status_conf" name="status_conf">
+                                         <option value=""></option>
+                                         <option value="completo">Completo</option>
+                                         <option value="completo_divergencia">Completo com Divergência</option>
+                                         <option value="incompleto">Incompleto</option>
+                                     </select>
+                                 </div>
+                                 <div class="col-md-2 mb-3" id="conferidoteste" style="display: none;">
+                                     <label class="form-label" for="conferido">Conferido Por:</label>
+                                     <input class="form-control" id="conferido" name="conferido" readonly
+                                         type="text">
+                                 </div>
+
+                                 <div class="col-md-2 mb-3" id="tipodeposito" style="display: none;">
+                                     <label class="col-form-label pt-0" for="tipo_dep">Tipo Déposito</label>
+                                     <select class="form-select" id="tipo_dep" name="tipo_dep"> </select>
+                                 </div>
+                                 <div class="col-md-1 mb-3" id="numeronfe" style="display: none;">
+                                     <label class="form-label" for="numeronfe_manual">Número da Nota:</label>
+                                     <input class="form-control" id="numeronfe_manual" name="numeronfe_manual"
+                                         type="text">
+                                 </div>
+                             </div>
+                             <div id="infos_notas" style="display: none;">
+                                 <div class="row" id="dados_ped">
+                                     <div class="card-header">
+                                         <h5>Dados Pedido</h5>
+                                     </div>
+                                 </div>
+                                 <div class="row g-3">
+                                     <div class="product-report" id="table_ped">
+                                         <div class="recent-table table-responsive custom-scrollbar">
+                                             <table class="table" id="pedido_manual">
+                                                 <thead>
+                                                     <tr>
+                                                         <th style="text-align: left;"> <span
+                                                                 class="c-o-light f-w-600">N° Pedido Compra </span>
+                                                         </th>
+                                                         <th style="text-align: left;"> <span
+                                                                 class="c-o-light f-w-600">Data do Pedido</span>
+                                                         </th>
+                                                         <th style="text-align: left;"> <span
+                                                                 class="c-o-light f-w-600">Tipo Compra</span></th>
+                                                     </tr>
+                                                 </thead>
+                                                 <tbody>
+
+                                                 </tbody>
+                                             </table>
+                                         </div>
+                                     </div>
+                                 </div>
+                                 <div class="row" id="name-nota">
+                                     <div class="card-header">
+                                         <h5>Dados Da Nota</h5>
+                                     </div>
+                                 </div>
+                                 <div class="row g-3" id="table-nota">
+                                     <div class="product-report">
+                                         <div class="recent-table table-responsive custom-scrollbar">
+                                             <table class="table" id="nota-entrada">
+                                                 <thead>
+                                                     <tr>
+                                                         <th style="text-align: left;"> <span
+                                                                 class="c-o-light f-w-600">N° Nota</span></th>
+                                                         <th style="text-align: left;"> <span
+                                                                 class="c-o-light f-w-600">Natureza Operação</span>
+                                                         </th>
+                                                         <th style="text-align: left;"> <span
+                                                                 class="c-o-light f-w-600">Data Emissão</span></th>
+                                                     </tr>
+                                                 </thead>
+                                                 <tbody>
+
+                                                 </tbody>
+                                             </table>
+                                         </div>
+                                     </div>
+                                 </div>
+                                 <div class="row" id="dados-fornecedor">
+                                     <div class="card-header">
+                                         <h5>Dados Fornecedor</h5>
+                                     </div>
+                                 </div>
+                                 <div class="row" id="table-fornecedor">
+                                     <div class="product-report">
+                                         <div class="recent-table table-responsive custom-scrollbar">
+                                             <table class="table" id="fornecedor-entrada">
+                                                 <thead>
+                                                     <tr>
+                                                         <th style="text-align: left;"> <span
+                                                                 class="c-o-light f-w-600">Fornecedor</span></th>
+                                                         <th style="text-align: left;"> <span
+                                                                 class="c-o-light f-w-600">Cnpj</span></th>
+                                                         <th style="text-align: left;"> <span
+                                                                 class="c-o-light f-w-600">inscrição Estadual</span>
+                                                         </th>
+                                                         <th style="text-align: left;"> <span
+                                                                 class="c-o-light f-w-600">Cep</span></th>
+                                                         <th style="text-align: left;"> <span
+                                                                 class="c-o-light f-w-600">Endereço</span></th>
+                                                         <th style="text-align: left;"> <span
+                                                                 class="c-o-light f-w-600">N°</span></th>
+                                                         <th style="text-align: left;"> <span
+                                                                 class="c-o-light f-w-600">Bairro</span></th>
+                                                         <th style="text-align: left;"> <span
+                                                                 class="c-o-light f-w-600">Cidade</span></th>
+                                                         <th style="text-align: left;"> <span
+                                                                 class="c-o-light f-w-600">UF</span></th>
+                                                     </tr>
+                                                 </thead>
+                                                 <tbody>
+                                                 </tbody>
+                                             </table>
+                                         </div>
+                                     </div>
+                                 </div>
+                                 <div class="row" id="conciliacao">
+                                     <div class="card-header d-flex justify-content-between align-items-center">
+                                         <h5 id="titulo-conciliacao" class="mb-0">Conciliação</h5>
+                                         <a id="esconder-conc" href="#" class="abrir-modal-conciliacao"
+                                             data-bs-toggle="modal" data-bs-target=".bd-example-modal-xl_0">
+                                             <button class="btn btn-sm btn-light rounded-circle" type="button"
+                                                 title="Conciliar">
+                                                 <i class="icofont icofont-link" style="font-size:18px;"></i>
+                                             </button>
+                                         </a>
+                                     </div>
+                                 </div>
+                                 <div class="row g-3" id="produtos-nota-2">
+                                     <div class="product-report">
+                                         <div class="recent-table table-responsive custom-scrollbar">
+
+                                             <h5 class="mt-3" id="titulo-produtos-nota">Itens da Nota Fiscal</h5>
+                                             <br>
+                                             <table class="table" id="produtos-entrada-nota">
+                                                 <thead>
+                                                     <tr>
+                                                         <th style="text-align: left;"> <span
+                                                                 class="c-o-light f-w-600">Produto</span></th>
+                                                         <th style="text-align: left;"> <span
+                                                                 class="c-o-light f-w-600">NCM</span></th>
+                                                         <th style="text-align: left;"> <span
+                                                                 class="c-o-light f-w-600">CFOP</span></th>
+                                                         <th style="text-align: left;"> <span
+                                                                 class="c-o-light f-w-600">Unidade</span></th>
+                                                         <th style="text-align: left;"> <span
+                                                                 class="c-o-light f-w-600">Quantidade</span></th>
+                                                         <th style="text-align: left;"> <span
+                                                                 class="c-o-light f-w-600">Valor Uni</span></th>
+                                                         <th style="text-align: left;"> <span
+                                                                 class="c-o-light f-w-600">Valor Total Produto</span>
+                                                         </th>
+                                                         <th style="text-align: left;"> <span
+                                                                 class="c-o-light f-w-600">Conciliado</span></th>
+                                                     </tr>
+                                                 </thead>
+                                                 <tbody>
+                                                 </tbody>
+                                             </table>
+                                         </div>
+
+                                     </div>
+                                 </div>
+
+                                 <div class="row g-3" id="produtos-ped">
+                                     <div class="product-report">
+                                         <div class="recent-table table-responsive custom-scrollbar">
+
+                                             <h5 class="mt-3">Produtos do Pedido</h5> <br>
+                                             <table class="table" id="produtos-entrada-pedido">
+                                                 <thead>
+                                                     <tr>
+                                                         <th style="text-align: left;"> <span
+                                                                 class="c-o-light f-w-600">Produto</span></th>
+                                                         <th style="text-align: left;"> <span
+                                                                 class="c-o-light f-w-600">NCM</span></th>
+                                                         <th style="text-align: left;"> <span
+                                                                 class="c-o-light f-w-600">CFOP</span></th>
+                                                         <th style="text-align: left;"> <span
+                                                                 class="c-o-light f-w-600">Unidade</span></th>
+                                                         <th style="text-align: left;"> <span
+                                                                 class="c-o-light f-w-600">Quantidade</span></th>
+                                                         <th style="text-align: left;"> <span
+                                                                 class="c-o-light f-w-600">Valor Uni</span></th>
+                                                         <th style="text-align: left;"> <span
+                                                                 class="c-o-light f-w-600">Valor Total Produto</span>
+                                                         </th>
+
+                                                     </tr>
+                                                 </thead>
+                                                 <tbody>
+                                                 </tbody>
+                                             </table>
+                                         </div>
+                                         <div id="retorno"></div>
+                                     </div>
+                                 </div>
+                             </div>
+                             <div class="modal fade bd-example-modal-xl_0" tabindex="-1" role="dialog"
+                                 aria-labelledby="myExtraLargeModal_0" aria-hidden="true">
+                                 <div class="modal-dialog modal-xl">
+                                     <div class="modal-content">
+                                         <div class="modal-header">
+                                             <h4 class="modal-title" id="myExtraLargeModal">Dados Fiscais</h4>
+                                             <button class="btn-close py-0" type="button" data-bs-dismiss="modal"
+                                                 aria-label="Close"></button>
+                                         </div>
+                                         <div class="modal-body dark-modal">
+                                             <div class="card-footer text-end">
+                                                 <button id="btn_alterar_tributos" onclick="cad_tributos(this);"
+                                                     class="btn btn-primary" type="button">Alterar</button>
+                                                 <!--<a onclick="VoltarProd();" class="btn button-light-primary">Voltar</a>-->
+                                             </div>
+                                         </div>
+                                     </div>
+                                 </div>
+                             </div>
+                         </form>
+
+                         <div class="card-footer text-end">
+                             <button id="btn_formEntradaConf" onclick="entradaMercSalvar(this);"
+                                 class="btn btn-primary" type="submit" style="display:none;">Salvar</button>
+                             <button id="btn_manual" class="btn btn-outline-secondary" id="inputManual"
+                                 type="button" onclick="entradaMercConfManual(this); fnConfirmaPedido()"
+                                 style="display:none;">Enviar</button>
+
+                             <button id="btn_automatico" class="btn btn-outline-secondary" id="inputGroupFileAddon04"
+                                 type="button" onclick="entradaMercConf(this);fnConfirmaPedido()"
+                                 style="display:none;">Enviar</button>
+                             <a onclick="VoltarEntradaMerc();" class="btn button-light-primary">Voltar</a>
+                         </div>
+
+                     </div>
+                 </div>
+             </div>
+         </div>
+     </div>
+ </div>
+
+ <script>
+     let key;
+
+     function entradaMercSalvar(element, id) {
+
+         let salvarprod;
+         let numnfe;
+         var tipoentrada = document.querySelector('input[name="entrada-estoque"]:checked').value;
+
+         if (tipoentrada == 'automatico') {
+             salvarprod = localStorage.getItem(key);
+             numnfe = $("#numnfe").val();
+
+         } else {
+             salvarprod = "0";
+             numnfe = $("#numeronfe_manual").val();
+
+         }
+
+         var n_ped_compra = $("#n_ped_compra").val();
+         var status_conf = $("#status_conf").val();
+         var conferido = $("#conferido").val();
+         var tipo_dep = $("#tipo_dep").val();
+         //alert(tipo_dep);
+         var csrfToken = $('meta[name="csrf-token"]').attr('content');
+
+         //alert(tipoentrada);
+
+         const form = $('#formEntradaMerc');
+
+         if (!form[0].checkValidity()) {
+             form.addClass('was-validated');
+             return;
+         }
+
+         Swal.fire({
+             title: "Ao Salvar as informações você garante a Entrada de Mercadorias no Estoque! Deseja Salvar ?",
+             icon: "warning",
+             showCancelButton: true,
+             confirmButtonText: "Salvar!",
+         }).then((result) => {
+             if (result.isConfirmed) {
+
+                 var dadosTabela = getDadosTabelaManual();
+
+
+                 var formData = new FormData();
+
+                 // Campos principais
+                 formData.append('_token', csrfToken);
+                 formData.append('salvarprod', salvarprod);
+                 formData.append('salvarSbr', JSON.stringify(dadosTabela));
+                 formData.append('n_ped_compra', n_ped_compra);
+                 formData.append('numnfe', numnfe);
+                 formData.append('tipoentrada', tipoentrada);
+                 formData.append('status_conf', status_conf);
+                 formData.append('conferido', conferido);
+                 formData.append('tipo_dep', tipo_dep);
+
+                 // Adiciona ao FormData como JSON
+                 // formData.append('produtos', JSON.stringify(produtos));
+
+                 // Adiciona imagem manualmente
+                 var xml_nota = $('#arquivo_nfe')[0].files[0];
+                 if (xml_nota) {
+                     formData.append('arquivo_nfe', xml_nota);
+                 }
+
+
+                 // Envio via AJAX
+                 $.ajax({
+                     type: "POST",
+                     url: "create_entradamercadoria",
+                     headers: {
+                         'X-CSRF-TOKEN': csrfToken
+                     },
+                     data: formData,
+                     processData: false,
+                     contentType: false,
+                     success: function(data) {
+                         Swal.fire({
+                             title: "Sucesso!",
+                             text: "Entrada de Mercadorias Realizada com sucesso!",
+                             icon: "success",
+                             timer: 1000,
+                             showConfirmButton: false
+                         }).then(() => {
+                             VoltarEntradaMerc();
+                         });
+                     },
+                     error: function(error) {
+                         Swal.fire({
+                             title: "Erro!",
+                             text: "Ocorreu um erro ao salvar os dados.",
+                             icon: "error",
+                             showConfirmButton: true
+                         });
+                     }
+                 });
+             }
+         });
+
+
+
+     }
+
+     function mostraCamposEntrada() {
+         const tipoEntrada = $('input[name="entrada-estoque"]:checked').val();
+
+         // Limpa localStorage e campos
+         localStorage.clear();
+         $('#retorno').empty();
+         $('#tabelaManual').remove();
+
+         // Verifica e limpa DataTables se existirem
+         ['#nota-entrada', '#fornecedor-entrada', '#produtos-entrada-nota', '#pedido_manual', '#produtos-entrada-pedido']
+         .forEach(id => {
+             if ($.fn.dataTable.isDataTable(id)) {
+                 $(id).DataTable().clear().destroy();
+             }
+         });
+
+         // Limpa campos
+         $('#tipo_dep').empty();
+         $('#numnfe').val('');
+         $('#arquivo_nfe').val('');
+         $('#numeronfe_manual').val('');
+         $('#conferido').val('');
+
+         // Esconde tudo
+         $('#xmlnfe, #btn_manual, #btn_automatico, #divstatusconf, #conferidoteste, #tipodeposito, #numeronfe, #dados_ped, #table_ped, #name-nota, #table-nota, #produtos-entrada-pedido')
+             .hide();
+
+         // Esconde também os títulos
+         $('#titulo-conciliacao, #titulo-produtos-nota, #esconder-conc, #name-nota, #table-nota, #dados-fornecedor, #table-fornecedor, #conciliacao, #produtos-ped, #produtos-nota-2, #nota-entrada')
+             .hide(); // <– Adicione IDs nos títulos HTML
+
+         if (tipoEntrada === 'automatico') {
+             // Mostrar seções relevantes da entrada automática
+             $('#xmlnfe, #btn_automatico, #divstatusconf, #conferidoteste, #tipodeposito, #table-nota, #produtos-entrada, #produtos-entrada-pedido')
+                 .show();
+
+             // Mostrar títulos
+             $('#titulo-conciliacao, #titulo-produtos-nota, #esconder-conc').show();
+
+             // Regras de campos obrigatórios
+             setRequired(['status_conf', 'conferido', 'numeronfe_manual'], false);
+
+         } else {
+             // Mostrar seções da entrada manual
+             $('#btn_manual, #pedidocompra, #divstatusconf, #conferidoteste, #tipodeposito, #numeronfe, #produtos-entrada-pedido')
+                 .show();
+
+             // Regras de campos obrigatórios
+             setRequired(['numeronfe_manual', 'status_conf', 'conferido'], true);
+         }
+     }
+
+     var dadosProdutosXML = [];
+     var produtosSistema = [];
+
+
+
+     function carregarSelect(id, value, text) {
+         const select = document.getElementById(id);
+         select.innerHTML = '';
+         if (value && text) {
+             const option = document.createElement('option');
+             option.value = value;
+             option.text = text;
+             option.selected = true;
+             select.appendChild(option);
+         }
+     }
+
+     function inicializarDataTable(selector, data, columns) {
+         if ($.fn.dataTable.isDataTable(selector)) {
+             $(selector).DataTable().clear().destroy();
+         }
+
+         $(selector).DataTable({
+             data: data,
+             searching: false,
+             paging: false,
+             info: false,
+             lengthChange: false,
+             columnDefs: [{
+                 targets: "_all",
+                 className: 'dt-body-left'
+             }],
+             columns: columns
+         });
+     }
+
+     function setRequired(ids, required = true) {
+         ids.forEach(id => {
+             const el = $("#" + id);
+             required ? el.attr("required", "required") : el.removeAttr("required");
+         });
+     }
+
+     function renderTabelaProdutosManuais(produtos) {
+         let html = `
+        <table class="table table-bordered" id="tabelaManual">
+            <thead>
+                <tr>
+                    <th>Id Produto</th>                
+                    <th>Nome Produto</th>
+                    <th>Quantidade</th>
+                    <th>Lançar Quantidade Nota</th>
+                </tr>
+            </thead>
+            <tbody>`;
+
+         produtos.forEach(prod => {
+             html += `
+            <tr>
+                <td>${prod.id}</td>
+                <td>${prod.nome_descricao}</td>
+                <td>${prod.det_quantidade}</td>
+                <td><input class="form-control" type="text" id="input_${prod.id}" name="input_${prod.id}" /></td>
+            </tr>`;
+         });
+
+         html += `</tbody></table>`;
+         $('#retorno').html(html);
+     }
+
+
+     function entradaMercConf() {
+         localStorage.clear();
+
+         // Mostrar títulos
+         $('#name-nota, #table-nota, #dados-fornecedor, #table-fornecedor, #conciliacao, #produtos-ped, #produtos-nota-2, #produtos-entrada-nota, #name-nota, #nota-entrada')
+             .show();
+
+
+         const csrfToken = $('meta[name="csrf-token"]').attr('content');
+         const n_ped_compra = $("#n_ped_compra").val();
+         const xmlFile = $('#arquivo_nfe')[0].files[0];
+
+         const formData = new FormData();
+         formData.append('_token', csrfToken);
+         formData.append('n_ped_compra', n_ped_compra);
+         if (xmlFile) formData.append('xml', xmlFile);
+
+         $.ajax({
+             type: 'POST',
+             url: 'detalhes_entradamercadoria',
+             headers: {
+                 'X-CSRF-TOKEN': csrfToken
+             },
+             data: formData,
+             processData: false,
+             contentType: false,
+             success: function(result) {
+
+                 $('#btn_formEntradaConf').show();
+
+                 console.log(result);
+
+                 // Dados vindos da controller Laravel
+                 produtosSistema = result.pedido_compra || [];
+                 dadosProdutosXML = result.dadosProdutos || [];
+                 const nota = result.dadosNota;
+                 const fornecedor = result.dadosFornecedor;
+
+                 // Preenche select com depósito
+                 carregarSelect('tipo_dep', produtosSistema[0]?.deposito_id, produtosSistema[0]
+                     ?.deposito_nome);
+
+                 // Exibe seções obrigatórias
+                 $('#infos_notas, #pedidocompra, #divstatusconf, #conferidoteste, #tipodeposito').show();
+                 $('#numeronfe').hide();
+                 $('#dados_ped, #table_ped').hide();
+
+                 // Requisitos obrigatórios
+                 setRequired(['pedidocompra', 'statusconf', 'conferido', 'tipodeposito'], true);
+
+                 // Preenche número da nota no input oculto
+                 $('#numnfe').val(nota.nNF);
+
+                 // Tabela de Nota Fiscal
+                 inicializarDataTable('#nota-entrada', [nota], [{
+                         data: 'nNF'
+                     },
+                     {
+                         data: 'natOp'
+                     },
+                     {
+                         data: 'dhEmi'
+                     }
+                 ]);
+
+                 // Tabela de Fornecedor
+                 inicializarDataTable('#fornecedor-entrada', [fornecedor], [{
+                         data: 'xNome'
+                     }, {
+                         data: 'CNPJ'
+                     }, {
+                         data: 'IE'
+                     },
+                     {
+                         data: 'enderEmit.CEP'
+                     }, {
+                         data: 'enderEmit.xLgr'
+                     },
+                     {
+                         data: 'enderEmit.nro'
+                     }, {
+                         data: 'enderEmit.xBairro'
+                     },
+                     {
+                         data: 'enderEmit.xMun'
+                     }, {
+                         data: 'enderEmit.UF'
+                     }
+                 ]);
+
+
+
+                 // Tabela de Produtos
+                 inicializarDataTable('#produtos-entrada-nota', dadosProdutosXML, [{
+                         data: 'xProd'
+                     }, {
+                         data: 'NCM'
+                     }, {
+                         data: 'CFOP'
+                     },
+                     {
+                         data: 'uTrib'
+                     }, {
+                         data: 'qTrib'
+                     }, {
+                         data: 'vUnTrib'
+                     }, {
+                         data: 'vProd'
+                     },
+                     {
+                         data: null,
+                         title: "Conciliado",
+                         defaultContent: '<span class="badge bg-secondary">Não</span>',
+                         className: 'conciliado-status'
+                     }
+                 ]);
+
+                 // Tabela de Produtos
+                 inicializarDataTable('#produtos-entrada-pedido', produtosSistema, [{
+                         data: 'nome_descricao'
+                     }, {
+                         data: null
+                     }, {
+                         data: null
+                     },
+                     {
+                         data: 'id_unidade'
+                     }, {
+                         data: 'det_quantidade'
+                     }, {
+                         data: 'det_vlr_uni'
+                     }, {
+                         data: 'det_valor_tot_prod'
+                     }
+                 ]);
+             },
+             error: function() {
+                 Swal.fire("Erro!", "Falha ao carregar os dados da nota.", "error");
+             }
+         });
+     }
+
+
+
+     function entradaMercConfManual() {
+
+         // Mostrar títulos
+         $('#name-nota, #table-nota, #dados-fornecedor, #table-fornecedor, #conciliacao, #produtos-ped, #produtos-nota-2').show();
+
+         $('#produtos-entrada-pedido').hide();
+
+         localStorage.clear();
+
+         const csrfToken = $('meta[name="csrf-token"]').attr('content');
+         const n_ped_compra = $("#n_ped_compra").val();
+
+         if (!n_ped_compra) {
+             Swal.fire("Erro", "Selecione um pedido de compra válido!", "error");
+             return;
+         }
+
+         const formData = new FormData();
+         formData.append('_token', csrfToken);
+         formData.append('n_ped_compra', n_ped_compra);
+
+         $.ajax({
+             type: 'POST',
+             url: 'detalhes_entradamercadoriamanual',
+             headers: {
+                 'X-CSRF-TOKEN': csrfToken
+             },
+             data: formData,
+             processData: false,
+             contentType: false,
+             success: function(result) {
+
+                 $('#btn_formEntradaConf').show();
+
+                 const pedido = result.pedidos_edit;
+                 const produtos = result.produtos || [];
+                 const fornecedor = result.fornecedores_edit;
+
+                 // Preenche select depósito
+                 carregarSelect('tipo_dep', pedido.deposito_id, pedido.deposito_nome);
+
+                 // Exibe seções relevantes
+                 $('#infos_notas, #pedidocompra, #divstatusconf, #conferidoteste, #tipodeposito').show();
+                 setRequired(['pedidocompra', 'statusconf', 'conferido', 'tipodeposito'], true);
+
+                 // Renderiza produtos em tabela manual
+                 renderTabelaProdutosManuais(produtos);
+
+                 // Tabela de pedido
+                 inicializarDataTable('#pedido_manual', [pedido], [{
+                         data: "ped_id"
+                     },
+                     {
+                         data: "ped_dt_pedido_compra"
+                     },
+                     {
+                         data: "ped_tipo_compra"
+                     }
+                 ]);
+
+                 // Tabela de fornecedor
+                 inicializarDataTable('#fornecedor-entrada', [fornecedor], [{
+                         data: "nome"
+                     }, {
+                         data: "cnpj"
+                     }, {
+                         data: "inscricao_estadual"
+                     },
+                     {
+                         data: "cep"
+                     }, {
+                         data: "endereco"
+                     }, {
+                         data: "numero"
+                     },
+                     {
+                         data: "bairro"
+                     }, {
+                         data: "cidade"
+                     }, {
+                         data: "uf"
+                     }
+                 ]);
+
+                 // Oculta seções que não se aplicam
+                 $('#name-nota, #table-nota, #produtos-entrada-nota').hide();
+             },
+             error: function() {
+                 Swal.fire("Erro!", "Erro ao carregar o pedido manual.", "error");
+             }
+         });
+     }
+
+
+     function montarTabelaConciliacao(xmlProdutos, sistemaProdutos) {
+         // console.log(xmlProdutos);
+         let html = `<form> <table class="table table-bordered">
+        <thead>
+            <tr>
+                <th>Produto do XML</th>                
+                <th></th>
+                <th>Conciliar com Produto do Sistema</th>
+            </tr>
+        </thead>
+        <tbody>`;
+
+         xmlProdutos.forEach((produto, index) => {
+             let opcoesSistema = sistemaProdutos.map(p => {
+                 return `<option value="${p.id}">${p.nome}</option>`;
+             }).join('');
+
+             // console.log(produto);
+
+             html += `
+            <tr>
+                <td>
+                    <select class="form-select" id="produto_xml_${index}" name="produto_xml[]">
+                        <option selected value="${produto.qTrib}">${produto.xProd} - Quant: ${produto.qTrib} </option>
+                    </select>
+                </td>
+                <td>
+                    <div onclick="minhaFuncao('${index}')">
+                    <div class="card-body main-divider">
+                        <div id="btn_divider_${index}" class="divider-body divider-body-2 divider-fechado">
+                            <div id="btn_icon_${index}"  class="divider-circle bg-light-fechado"><button type="button" class="btn" ><i  id="btn_iconn_${index}" class="fa-solid fa-unlock txt-fechado" ></i></button>
+                            </div>
+                        </div>
+                    </div>
+                    </div>
+                </td>                    
+                <td>
+                    <select class="form-select produto-sistema" id="produto_sistema_${index}" name="produto_sistema[]" data-index="${index}">
+                        <option value="">-- Selecione --</option>
+                        ${sistemaProdutos.map(p => `<option data-pedid="${p.ped_id}" value="${p.id}">${p.nome_descricao}</option>`).join('')}
+                    </select>
+                </td>
+            </tr>
+        `;
+         });
+
+         html += `</tbody></table>
+        <div class="text-end">
+            <button id="btn_Conciliacao" class="btn btn-primary"  data-bs-dismiss="modal"  aria-label="Close"type="button" onclick="salvarConciliacao()">Salvar Conciliação</button>
+        </div>
+    `;
+
+         return html;
+     }
+
+
+     $(document).on('click', '.abrir-modal-conciliacao', function(e) {
+
+         e.preventDefault();
+
+         //console.log('resgatar valor');
+
+         const valor = JSON.parse(localStorage.getItem(key));
+         //console.log(valor);
+
+         const htmlTabela = montarTabelaConciliacao(dadosProdutosXML, produtosSistema);
+         $('.modal-body.dark-modal').html(htmlTabela);
+
+         if (valor && Array.isArray(valor)) {
+             $('.produto-sistema').each(function(index) {
+                 const select = $(this);
+                 const itemSalvo = valor[index];
+
+                 if (itemSalvo && itemSalvo.idProduto) {
+                     select.val(itemSalvo.idProduto);
+                     select.trigger('change');
+                 }
+
+                 if (itemSalvo && itemSalvo.checkok === 1) {
+                     $('#btn_iconn_' + index).removeClass("fa-unlock").addClass("fa-lock");
+                     $('#btn_iconn_' + index).removeClass("txt-fechado").addClass("txt-success");
+                     $('#btn_icon_' + index).removeClass("bg-light-fechado").addClass(
+                         "bg-light-success");
+                     $('#btn_divider_' + index).removeClass("divider-fechado").addClass(
+                         "divider-success");
+                 }
+
+             });
+         }
+     });
+
+
+     $(document).on('change', '.produto-sistema', function() {
+
+         // Armazena todos os valores atualmente selecionados
+         const selecionados = [];
+
+         $('.produto-sistema').each(function() {
+             const val = $(this).val();
+             if (val) selecionados.push(val);
+         });
+
+         $('.produto-sistema').each(function() {
+             const currentSelect = $(this);
+             const currentValue = currentSelect.val();
+
+             currentSelect.find('option').each(function() {
+                 const option = $(this);
+                 const val = option.val();
+
+                 if (val === "") return; // mantém o "-- Selecione --"
+
+                 // Desabilita opção se ela estiver selecionada em outro select dropdown
+                 // Mas permite se for a selecionada no select atual
+                 if (val !== currentValue && selecionados.includes(val)) {
+                     option.prop('disabled', true);
+                 } else {
+                     option.prop('disabled', false);
+                 }
+             });
+         });
+     });
+
+
+     function fnConfirmaPedido() {
+         var numero_compra = $('#n_ped_compra').val();
+
+         if (numero_compra == 0) {
+             alert('Número da compra inválido');
+
+             // Exemplo com um <select> qualquer
+             $('#n_ped_compra').addClass('select-vermelho');
+
+             return false;
+         } else {
+             // Remove a borda vermelha se estiver preenchido corretamente
+             $('#n_ped_compra').removeClass('select-vermelho');
+         }
+     }
+
+     function minhaFuncao(index) {
+
+         if ($('#produto_sistema_' + index).val() == 0) {
+             return false;
+         }
+
+         const btn_iconn = document.getElementById('btn_iconn_' + index);
+         const btn_icon = document.getElementById('btn_icon_' + index);
+         const btn_divider = document.getElementById('btn_divider_' + index);
+
+         if ($('#btn_iconn_' + index).hasClass("fa-unlock")) {
+
+             $('#btn_iconn_' + index).removeClass("fa-unlock").addClass("fa-lock");
+             $('#btn_iconn_' + index).removeClass("txt-fechado").addClass("txt-success");
+             $('#btn_icon_' + index).removeClass("bg-light-fechado").addClass("bg-light-success");
+             $('#btn_divider_' + index).removeClass("divider-fechado").addClass("divider-success");
+
+             $('#produto_xml_' + index).prop('disabled', true);
+             $('#produto_sistema_' + index).prop('disabled', true);
+
+         } else {
+
+             $('#btn_iconn_' + index).removeClass("fa-lock").addClass("fa-unlock");
+             $('#btn_iconn_' + index).removeClass("txt-success").addClass("txt-fechado");
+             $('#btn_icon_' + index).removeClass("bg-light-success").addClass("bg-light-fechado");
+             $('#btn_divider_' + index).removeClass("divider-success").addClass("divider-fechado");
+             $('#produto_xml_' + index).prop('disabled', false);
+             $('#produto_sistema_' + index).prop('disabled', false);
+
+
+         }
+
+         // console.log(btn_icon);
+     }
+
+
+
+
+     function salvarConciliacao() {
+         localStorage.clear();
+         let produtos_lancar = [];
+
+         $('select[name="produto_xml[]"]').each(function(index) {
+             let check = $('#btn_icon_' + index).hasClass("bg-light-success") ? 1 : 0;
+             let produto = {
+                 idProduto: $('select[name="produto_sistema[]"]').eq(index).val(),
+                 quant_nota: $(this).val(),
+                 checkok: check
+             };
+             produtos_lancar.push(produto);
+
+             // console.log(check);
+
+             // Marcar visualmente como conciliado na tabela principal
+             if (check === 1) {
+
+                 const nomeCompleto = $(this).find("option:selected").text();
+                 const nomeProdutoXML = nomeCompleto.split(" - ")[0].trim();
+
+                 $('#produtos-entrada-nota tbody tr').each(function() {
+                     const cellText = $(this).find('td:eq(0)').text().trim();
+
+                     if (cellText.includes(nomeProdutoXML)) {
+                         $(this).find('td:last').html('<span class="badge bg-success">OK</span>');
+                     }
+                 });
+
+             } else {
+
+                 const nomeCompleto = $(this).find("option:selected").text();
+                 const nomeProdutoXML = nomeCompleto.split(" - ")[0].trim();
+
+                 $('#produtos-entrada-nota tbody tr').each(function() {
+                     const cellText = $(this).find('td:eq(0)').text().trim();
+
+                     if (cellText.includes(nomeProdutoXML)) {
+                         $(this).find('td:last').html('<span class="badge bg-danger">Não</span>');
+                     }
+                 });
+
+             }
+         });
+
+         localStorage.setItem(key, JSON.stringify(produtos_lancar));
+     }
+
+     function getDadosTabelaManual() {
+         var dados = [];
+
+         $('#tabelaManual tbody tr').each(function() {
+             var linha = $(this);
+             var idProduto = linha.find('td:eq(0)').text().trim();
+             var nomeProduto = linha.find('td:eq(1)').text().trim();
+             var quantidade = linha.find('td:eq(2)').text().trim();
+             var inputQuantidade = linha.find('input[type="text"]').val().trim();
+
+             dados.push({
+                 idProduto: idProduto,
+                 nome: nomeProduto,
+                 quantidadeSistema: quantidade,
+                 quant_nota: inputQuantidade
+             });
+         });
+
+         return dados;
+     }
+ </script>
+ <style>
+     .select-vermelho {
+         border: 1px solid red !important;
+     }
+
+     .txt-fechado {
+         color: #495057 !important;
+         /* Cinza escuro elegante */
+     }
+
+     .bg-light-fechado {
+         background-color: #49505736 !important;
+         /* Cinza escuro elegante */
+     }
+
+     .divider-fechado {
+         color: #495057 !important;
+         /* Cinza escuro elegante */
+     }
+ </style>

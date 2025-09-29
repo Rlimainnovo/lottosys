@@ -1,0 +1,550 @@
+$(function () {
+    "use strict";
+
+    $(document).ready(function () {
+
+        const routeOrdemPedidoSaida = window.routeOrdemPedidoSaida;
+        const routeViewPedidoSaida = window.routeViewPedidoSaida;
+
+        $("#pedidos-saida-tab").click(function () {           //alert('aqui')
+            
+
+            $("#retorno_pedidos_saida").load('pedidosaida_index', function () {
+                $.ajax({
+                    type: 'GET',
+                    url: 'detalhes_pedidosaida',
+                    dataType: 'json',
+                    cache: false,
+                    success: function(result) {
+
+                    var newData = $.map(result.pedidos_saida, function(el) {
+                        return el;
+                    });
+
+                    console.log('Dados recebidos:', newData);
+
+                    var groupColumn = 0;
+
+                    var table = $('#pedidoSaida').DataTable({
+                        data: newData,
+                        columns: [{
+                                data: "ped_id_saida"
+                            }, // 0
+                            {
+                                data: "sku"
+                            }, // 1
+                            {
+                                data: "terminal_nome"
+                            }, // 2
+                            {
+                                data: null
+                            }, // 3
+                            {
+                                data: "id_centro_custo"
+                            }, // 4
+                            {
+                                data: "valor_unidade"
+                            }, // 5
+                            {
+                                data: "quantidade_do_pedido"
+                            }, // 6
+                            {
+                                data: "valor_total_produtos"
+                            }, // 7
+                            {
+                                data: "ncm"
+                            }, // 8
+                            {
+                                data: "total_tributos"
+                            }, // 9
+                            {
+                                data: "total_pedido"
+                            }, // 10
+                            {
+                                data: "ped_status",
+                                render: function(data) {
+                                    switch (parseInt(data)) {
+                                        case 1:
+                                            return '<span class="badge-status status-aberto">Em Aberto</span>';
+                                        case 2:
+                                            return '<span class="badge-status status-aprovado">Aprovado</span>';
+                                        case 3:
+                                            return '<span class="badge-status status-producao">Produção</span>';
+                                        case 4:
+                                            return '<span class="badge-status status-finalizado">Produtos Acabados</span>';
+                                        case 5:
+                                            return '<span class="badge-status status-faturado">Faturado</span>';
+                                        case 6:
+                                            return '<span class="badge-status status-logistica">Logística</span>';
+                                        case 7:
+                                            return '<span class="badge-status status-entregue">Entregue</span>';
+                                        case 8:
+                                            return '<span class="badge-status status-cancelado">Cancelado</span>';
+                                        default:
+                                            return '<span class="badge-status status-desconhecido">Desconhecido</span>';
+                                    }
+                                }
+                            }, // 11
+                            {
+                                data: null,
+                                createdCell: function(td, cellData, rowData,
+                                    row, col) {
+                                    let acoes = `
+                                            <div class="common-align gap-2 justify-content-start">
+                                                <a href="javascript:void(0)"
+                                                    class="link-editar-pedido"
+                                                    data-id="${rowData.ped_id_saida}" onclick="abrirVisuPedido(${rowData.ped_id_saida})">
+                                                    <i class="fa-solid fa-eye"
+                                                        data-bs-toggle="tooltip"
+                                                        data-bs-placement="top"
+                                                        title="Visualizar/Editar"
+                                                        style="font-size:20px;"></i>
+                                                </a>
+                                        `;
+
+                                    if (rowData.ped_status == '1') {
+                                        // Status 1: Em Aberto — ícone de Verificar Estoque
+                                        acoes += `
+                                            <a href="javascript:void(0)"
+                                                class="link-verificar-estoque"
+                                                data-id="${rowData.ped_id_saida}"
+                                                onclick="verificarEstoquePedido(${rowData.ped_id_saida})">
+                                                <i class="fa-solid fa-warehouse"
+                                                    data-bs-toggle="tooltip"
+                                                    data-bs-placement="top"
+                                                    title="Verificar Estoque"
+                                                    style="font-size:20px; color: #0d6efd;" ></i>
+                                            </a>
+                                        `;
+                                    } else if (rowData.ped_status == '2') {
+                                        // Status 2: Aprovado — Enviar para Produção
+                                        acoes += `
+                                            <a href="javascript:void(0)"
+                                                class="link-checklist-producao"
+                                                data-id="${rowData.ped_id_saida}">
+                                                <i class="fa-solid fa-clipboard-check"
+                                                    data-bs-toggle="tooltip"
+                                                    data-bs-placement="top"
+                                                    title="Enviar para Produção"
+                                                    style="font-size:20px; color: green;"
+                                                    onclick="abrirChecklistProducao(${rowData.ped_id_saida})"></i>
+                                            </a>
+                                        `;
+                                    } else if (rowData.ped_status == '3') {
+                                        // Status 3: Produção — ícone indústria
+                                        acoes += `
+                                           <a href="javascript:void(0)"
+                                                class="link-checklist-producao"
+                                                data-id="${rowData.ped_id_saida}">
+                                            <i class="fa-solid fa-industry"
+                                                data-bs-toggle="tooltip"
+                                                data-bs-placement="top"
+                                                title="Produção em Andamento"
+                                                style="font-size:20px; color: #fd7e14;" onclick="abrirChecklistProducao(${rowData.ped_id_saida})"></i>
+                                        `;
+                                    } else if (rowData.ped_status == '4') {
+
+                                        acoes += `
+                                           <a href="javascript:void(0)"
+                                                class="link-checklist-producao"
+                                                data-id="${rowData.ped_id_saida}">
+                                            <i class="fa-solid fa-box-open"
+                                                    data-bs-toggle="tooltip"
+                                                    data-bs-placement="top"
+                                                    title="Produtos Acabados"
+                                                    style="font-size:20px; color: #6610f2;" onclick="abrirChecklistProducao(${rowData.ped_id_saida})"></i>
+                                        `;
+
+                                        // Ícone adicional para status = 6 (Logística)
+                                    } else if (rowData.ped_status == '5') {
+                                        acoes += `
+                                            <a href="javascript:void(0)"
+                                                class="link-documento-logistica"
+                                                data-id="${rowData.ped_id_saida}">
+                                                <i class="fa-regular fa-file-lines"
+                                                    data-bs-toggle="tooltip"
+                                                    data-bs-placement="top"
+                                                    title="Ordem de Serviço"
+                                                    style="font-size:20px; color: #0d6efd;" onclick="abrirOrdemPedido(${rowData.ped_id_saida})"></i>
+                                            </a>
+                                        `;
+                                    } else if (rowData.ped_status == '6') {
+                                        acoes += `
+                                            <a href="javascript:void(0)"
+                                                class="link-logistica"
+                                                data-id="${rowData.ped_id_saida}">
+                                                <i class="fa-solid fa-truck"
+                                                    data-bs-toggle="tooltip"
+                                                    data-bs-placement="top"
+                                                    title="Logística"
+                                                    style="font-size:20px; color: #9c27b0;"></i>
+                                            </a>
+                                        `;
+                                    }
+
+                                    acoes += `</div>`;
+                                    $(td).html(acoes);
+                                }
+                            }
+                        ],
+                        scrollCollapse: true,
+                        searchable: true,
+                        pageLength: 30,
+                        responsive: false,
+                        lengthMenu: [10, 15, 20, 25],
+                        details: false,
+                        autoWidth: false,
+                        order: [
+                            [groupColumn, "asc"]
+                        ],
+                        columnDefs: [{
+                            visible: false,
+                            targets: groupColumn
+                        }],
+                        drawCallback: function(settings) {
+                            var api = this.api();
+                            var rows = api.rows({
+                                page: 'current'
+                            }).nodes();
+                            var last = null;
+
+                            api.column(groupColumn, {
+                                page: 'current'
+                            }).data().each(function(pedido, i) {
+                                if (last !== pedido) {
+                                    $(rows).eq(i).before(
+                                        `<tr class="group bg-light">
+                                            <td colspan="13"><strong>Pedido #${pedido}</strong></td>
+                                        </tr>`
+                                    );
+                                    last = pedido;
+                                }
+                            });
+                        }
+                    });
+
+                    // Clique na linha de agrupamento para inverter a ordenação
+                    $("#pedidoSaida tbody").on("click", "tr.group", function() {
+                        var currentOrder = table.order()[0];
+                        if (currentOrder[0] === groupColumn && currentOrder[1] ===
+                            'asc') {
+                            table.order([groupColumn, 'desc']).draw();
+                        } else {
+                            table.order([groupColumn, 'asc']).draw();
+                        }
+                    });
+                },
+                    error: function () {
+                        alert('Erro ao carregar os dados!');
+                    }
+                });
+
+
+
+            });
+
+        });
+
+    });
+
+});
+
+function CadPedidosSaida() {
+    //alert('teste');
+    $("#retorno_pedidos_saida").load('pedidosaida_cad');
+}
+
+function abrirOrdemPedido(id) {
+
+    alert(id);
+
+    //$("#retorno_pedidos_saida").load('pedidosaida_ordemservico');
+
+    const url_ordem_Saida = routeOrdemPedidoSaida.replace('__ID__', id);
+
+    $('#retorno_pedidos_saida').load(url_ordem_Saida, function (response, status, xhr) {
+        if (status === "error") {
+            alert("Erro ao carregar a edição: " + xhr.status + " " + xhr.statusText);
+        }
+    });
+
+}
+
+
+function abrirVisuPedido(id) {
+
+    //alert(id);
+
+    //$("#retorno_pedidos_saida").load('pedidosaida_ordemservico');
+
+    const url_visu_Saida = routeViewPedidoSaida.replace('__ID__', id);
+
+    $('#retorno_pedidos_saida').load(url_visu_Saida, function (response, status, xhr) {
+        if (status === "error") {
+            alert("Erro ao carregar a edição: " + xhr.status + " " + xhr.statusText);
+        }
+    });
+
+}
+
+function aprovarLogistica(idPedido) {
+    if (!idPedido) {
+        alert("ID do pedido inválido.");
+        return;
+    }
+
+    if (confirm("Deseja realmente aprovar a logística deste pedido?")) {
+        $.ajax({
+            url: `pedidosaida_logistica/${idPedido}`,
+            type: 'GET',
+            success: function (response) {
+                alert("Pedido aprovado com sucesso!");
+                VoltarPedidoSaida(); // Recarrega para refletir nova situação
+            },
+            error: function (xhr) {
+                alert("Erro ao aprovar pedido. Tente novamente.");
+                console.error(xhr.responseText);
+            }
+        });
+    }
+}
+
+
+
+function VoltarPedidoSaida() {
+
+    $("#retorno_pedidos_saida").load('pedidosaida_index', function () {
+       $.ajax({
+                    type: 'GET',
+                    url: 'detalhes_pedidosaida',
+                    dataType: 'json',
+                    cache: false,
+                    success: function(result) {
+
+                    var newData = $.map(result.pedidos_saida, function(el) {
+                        return el;
+                    });
+
+                    console.log('Dados recebidos:', newData);
+
+                    var groupColumn = 0;
+
+                    var table = $('#pedidoSaida').DataTable({
+                        data: newData,
+                        columns: [{
+                                data: "ped_id_saida"
+                            }, // 0
+                            {
+                                data: "sku"
+                            }, // 1
+                            {
+                                data: "terminal_nome"
+                            }, // 2
+                            {
+                                data: null
+                            }, // 3
+                            {
+                                data: "id_centro_custo"
+                            }, // 4
+                            {
+                                data: "valor_unidade"
+                            }, // 5
+                            {
+                                data: "quantidade_do_pedido"
+                            }, // 6
+                            {
+                                data: "valor_total_produtos"
+                            }, // 7
+                            {
+                                data: "ncm"
+                            }, // 8
+                            {
+                                data: "total_tributos"
+                            }, // 9
+                            {
+                                data: "total_pedido"
+                            }, // 10
+                            {
+                                data: "ped_status",
+                                render: function(data) {
+                                    switch (parseInt(data)) {
+                                        case 1:
+                                            return '<span class="badge-status status-aberto">Em Aberto</span>';
+                                        case 2:
+                                            return '<span class="badge-status status-aprovado">Aprovado</span>';
+                                        case 3:
+                                            return '<span class="badge-status status-producao">Produção</span>';
+                                        case 4:
+                                            return '<span class="badge-status status-finalizado">Produtos Acabados</span>';
+                                        case 5:
+                                            return '<span class="badge-status status-faturado">Faturado</span>';
+                                        case 6:
+                                            return '<span class="badge-status status-logistica">Logística</span>';
+                                        case 7:
+                                            return '<span class="badge-status status-entregue">Entregue</span>';
+                                        case 8:
+                                            return '<span class="badge-status status-cancelado">Cancelado</span>';
+                                        default:
+                                            return '<span class="badge-status status-desconhecido">Desconhecido</span>';
+                                    }
+                                }
+                            }, // 11
+                            {
+                                data: null,
+                                createdCell: function(td, cellData, rowData,
+                                    row, col) {
+                                    let acoes = `
+                                            <div class="common-align gap-2 justify-content-start">
+                                                <a href="javascript:void(0)"
+                                                    class="link-editar-pedido"
+                                                    data-id="${rowData.ped_id_saida}" onclick="abrirVisuPedido(${rowData.ped_id_saida})">
+                                                    <i class="fa-solid fa-eye"
+                                                        data-bs-toggle="tooltip"
+                                                        data-bs-placement="top"
+                                                        title="Visualizar/Editar"
+                                                        style="font-size:20px;"></i>
+                                                </a>
+                                        `;
+
+                                    if (rowData.ped_status == '1') {
+                                        // Status 1: Em Aberto — ícone de Verificar Estoque
+                                        acoes += `
+                                            <a href="javascript:void(0)"
+                                                class="link-verificar-estoque"
+                                                data-id="${rowData.ped_id_saida}"
+                                                onclick="verificarEstoquePedido(${rowData.ped_id_saida})">
+                                                <i class="fa-solid fa-warehouse"
+                                                    data-bs-toggle="tooltip"
+                                                    data-bs-placement="top"
+                                                    title="Verificar Estoque"
+                                                    style="font-size:20px; color: #0d6efd;" ></i>
+                                            </a>
+                                        `;
+                                    } else if (rowData.ped_status == '2') {
+                                        // Status 2: Aprovado — Enviar para Produção
+                                        acoes += `
+                                            <a href="javascript:void(0)"
+                                                class="link-checklist-producao"
+                                                data-id="${rowData.ped_id_saida}">
+                                                <i class="fa-solid fa-clipboard-check"
+                                                    data-bs-toggle="tooltip"
+                                                    data-bs-placement="top"
+                                                    title="Enviar para Produção"
+                                                    style="font-size:20px; color: green;"
+                                                    onclick="abrirChecklistProducao(${rowData.ped_id_saida})"></i>
+                                            </a>
+                                        `;
+                                    } else if (rowData.ped_status == '3') {
+                                        // Status 3: Produção — ícone indústria
+                                        acoes += `
+                                           <a href="javascript:void(0)"
+                                                class="link-checklist-producao"
+                                                data-id="${rowData.ped_id_saida}">
+                                            <i class="fa-solid fa-industry"
+                                                data-bs-toggle="tooltip"
+                                                data-bs-placement="top"
+                                                title="Produção em Andamento"
+                                                style="font-size:20px; color: #fd7e14;" onclick="abrirChecklistProducao(${rowData.ped_id_saida})"></i>
+                                        `;
+                                    } else if (rowData.ped_status == '4') {
+
+                                        acoes += `
+                                           <a href="javascript:void(0)"
+                                                class="link-checklist-producao"
+                                                data-id="${rowData.ped_id_saida}">
+                                            <i class="fa-solid fa-box-open"
+                                                    data-bs-toggle="tooltip"
+                                                    data-bs-placement="top"
+                                                    title="Produtos Acabados"
+                                                    style="font-size:20px; color: #6610f2;" onclick="abrirChecklistProducao(${rowData.ped_id_saida})"></i>
+                                        `;
+
+                                        // Ícone adicional para status = 6 (Logística)
+                                    } else if (rowData.ped_status == '5') {
+                                        acoes += `
+                                            <a href="javascript:void(0)"
+                                                class="link-documento-logistica"
+                                                data-id="${rowData.ped_id_saida}">
+                                                <i class="fa-regular fa-file-lines"
+                                                    data-bs-toggle="tooltip"
+                                                    data-bs-placement="top"
+                                                    title="Ordem de Serviço"
+                                                    style="font-size:20px; color: #0d6efd;" onclick="abrirOrdemPedido(${rowData.ped_id_saida})"></i>
+                                            </a>
+                                        `;
+                                    } else if (rowData.ped_status == '6') {
+                                        acoes += `
+                                            <a href="javascript:void(0)"
+                                                class="link-logistica"
+                                                data-id="${rowData.ped_id_saida}">
+                                                <i class="fa-solid fa-truck"
+                                                    data-bs-toggle="tooltip"
+                                                    data-bs-placement="top"
+                                                    title="Logística"
+                                                    style="font-size:20px; color: #9c27b0;"></i>
+                                            </a>
+                                        `;
+                                    }
+
+                                    acoes += `</div>`;
+                                    $(td).html(acoes);
+                                }
+                            }
+                        ],
+                        scrollCollapse: true,
+                        searchable: true,
+                        pageLength: 30,
+                        responsive: false,
+                        lengthMenu: [10, 15, 20, 25],
+                        details: false,
+                        autoWidth: false,
+                        order: [
+                            [groupColumn, "asc"]
+                        ],
+                        columnDefs: [{
+                            visible: false,
+                            targets: groupColumn
+                        }],
+                        drawCallback: function(settings) {
+                            var api = this.api();
+                            var rows = api.rows({
+                                page: 'current'
+                            }).nodes();
+                            var last = null;
+
+                            api.column(groupColumn, {
+                                page: 'current'
+                            }).data().each(function(pedido, i) {
+                                if (last !== pedido) {
+                                    $(rows).eq(i).before(
+                                        `<tr class="group bg-light">
+                                            <td colspan="13"><strong>Pedido #${pedido}</strong></td>
+                                        </tr>`
+                                    );
+                                    last = pedido;
+                                }
+                            });
+                        }
+                    });
+
+                    // Clique na linha de agrupamento para inverter a ordenação
+                    $("#pedidoSaida tbody").on("click", "tr.group", function() {
+                        var currentOrder = table.order()[0];
+                        if (currentOrder[0] === groupColumn && currentOrder[1] ===
+                            'asc') {
+                            table.order([groupColumn, 'desc']).draw();
+                        } else {
+                            table.order([groupColumn, 'asc']).draw();
+                        }
+                    });
+                },
+                    error: function () {
+                        alert('Erro ao carregar os dados!');
+                    }
+                });
+
+
+
+    });
+
+}

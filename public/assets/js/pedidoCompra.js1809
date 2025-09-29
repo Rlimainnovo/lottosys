@@ -1,0 +1,1101 @@
+$(function () {
+    "use strict";
+
+    $(document).ready(function () {
+
+        const routeEditarPedidoCompra = window.routeEditarPedidoCompra;
+        //const routeViewProd = window.routeViewProd;
+
+        $("#pedidos-compras-tab").click(function () {
+
+            $("#retorno_pedidos_compras").load('pedidocompra_index', function () {
+
+                // Esse código só roda DEPOIS da view ser carregada
+                $.ajax({
+                    type: 'GET',
+                    url: 'detalhes_pedidocompra',
+                    dataType: 'json',
+                    cache: false,
+                    success: function (result) {
+                        var newData = $.map(result.pedidos, function (el) {
+                            return el;
+                        });
+
+                        console.log(newData);
+                        var groupColumn = 0;
+                        var table = $('#row-grouping-table1').DataTable({
+                            data: newData,
+                            columnDefs: [{ visible: false, targets: groupColumn, className: 'dt-body-left' }],
+                            columns: [
+                                {
+                                    data: "ped_id"
+                                },
+                                {
+                                    data: "prod_sku"
+                                },
+                                {
+                                    data: "prod_nome_descricao"
+                                },
+                                {
+                                    data: "prod_ncm"
+                                },
+                                {
+                                    data: "prod_ncm"
+                                },
+                                {
+                                    data: "centro_custo_codigo"
+                                },
+                                {
+                                    data: "prod_ncm"
+                                },
+                                {
+                                    data: "pdc_det_vlr_uni"
+                                },
+                                {
+                                    data: "pdc_det_quantidade"
+                                },
+                                {
+                                    data: "det_icms_perc"
+                                },
+                                {
+                                    data: "det_icms_vlr"
+                                },
+                                {
+                                    data: "det_ipi_perc"
+                                },
+                                {
+                                    data: "det_ipi_vlr"
+                                },
+                                {
+                                    data: "det_pis_perc"
+                                },
+                                {
+                                    data: "det_pis_vlr"
+                                },
+                                {
+                                    data: "det_cofins_perc"
+                                },
+                                {
+                                    data: "det_cofins_vlr"
+                                },
+                                {
+                                    data: "ped_valor_total_tributos"
+                                },
+                                {
+                                    data: "ped_valor_total_produtos"
+                                },
+                                {
+                                    data: "ped_valor_total_pedido"
+                                },
+                                {
+                                    data: "ped_status"
+                                },
+                                {
+                                    data: null,
+                                    createdCell: function (td, cellData, rowData, row, col) {
+
+                                        $(td).html(`
+                                                     <div class="common-align gap-2 justify-content-start">
+                                                                    <a href="javascript:void(0)"
+                                                                        class="link-editar-pedido"
+                                                                        data-id="${rowData.ped_id}"><i
+                                                                            data-bs-toggle="tooltip"
+                                                                            data-bs-placement="top" title="Visualizar/Editar"
+                                                                            class="fa-solid fa-eye"
+                                                                            style="font-size:20px;"></i></a>
+                                                                    <div class="dropdown icon-dropdown">
+                                                                        <button class="btn dropdown-toggle"
+                                                                            id="interactionDropdown" type="button"
+                                                                            data-bs-toggle="dropdown"
+                                                                            aria-expanded="false"
+                                                                            style="width: 40px;"><i
+                                                                                class="icon-more-alt"></i></button>
+                                                                        <div class="dropdown-menu dropdown-menu-end"
+                                                                            aria-labelledby="interactionDropdown"
+                                                                            style="background-color: #FFF;">
+                                                                            <a class="dropdown-item" href="#"
+                                                                                style="color: #000;">Entrada de
+                                                                                Mercadorias</a>
+                                                                            <div class="dropdown-divider"></div>
+                                                                            <a class="dropdown-item" href="#"
+                                                                                style="color: #000;">Aprovado</a>                                                                           
+                                                                            <a class="dropdown-item" href="#"
+                                                                                style="color: #000;">Cancelado</a>
+                                                                        </div>
+                                                                    </div>
+                                                                </div>
+                                            `)
+
+
+                                    }
+                                }
+                            ],
+                            order: [[groupColumn, "asc"]],
+                            scrollCollapse: true,
+                            searchable: true,
+                            pageLength: 30,
+                            responsive: false,
+                            lengthMenu: [10, 15, 20, 25],
+                            details: false,
+                            autoWidth: false,
+                            layout: {
+                                topStart: {
+                                    buttons: [
+                                        {
+                                            extend: "csv",
+                                            className: "btn btn-outline-primary",
+                                            title: 'Relatorio Pedidos',
+                                            exportOptions: {
+                                                columns: [0, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]
+                                            }
+                                        },
+                                        {
+                                            extend: "excel",
+                                            className: "btn btn-outline-primary",
+                                            title: 'Relatorio Pedidos',
+                                            exportOptions: {
+                                                columns: [0, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]
+                                            }
+                                        },
+                                    ],
+                                },
+                                topEnd: {
+                                    search: {
+                                        placeholder: "Search here...",
+                                    },
+                                },
+                            },
+                            drawCallback: function (settings) {
+                                var api = this.api();
+                                var rows = api.rows({ page: "current" }).nodes();
+                                var last = null;
+
+                                api
+                                    .column(groupColumn, { page: "current" })
+                                    .data()
+                                    .each(function (group, i) {
+                                        if (last !== group) {
+                                            $(rows)
+                                                .eq(i)
+                                                .before('<tr class="group"style="background-color: #a7a7af59;" ><td colspan="21">' + group + "</td></tr>");
+
+                                            last = group;
+                                        }
+                                    });
+                            },
+                        });
+
+
+                        // Order by the grouping
+                        $("#row-grouping-table1 tbody").on("click", "tr.group", function () {
+                            var currentOrder = table.order()[0];
+                            if (currentOrder[0] === groupColumn && currentOrder[1] === "asc") {
+                                table.order([groupColumn, "desc"]).draw();
+                            } else {
+                                table.order([groupColumn, "asc"]).draw();
+                            }
+                        });
+                    }
+                });
+
+            });
+
+            $(document).on('click', '.link-editar-pedido', function () {
+
+                const idpedido_compra = $(this).data('id');
+                const url_edit = routeEditarPedidoCompra.replace('__ID__', idpedido_compra);
+
+                $('#retorno_pedidos_compras').load(url_edit, function (response, status, xhr) {
+
+                    $("#textoTituloPedidoCompra").append('Visualizar - Pedido Compra');
+                    document.getElementById('btn_cadastrar_pedidoCompra').style.display = 'none';
+
+                    document.querySelectorAll('.div_remove_produto').forEach(function (el) {
+                        el.style.display = 'none';
+                    });
+
+                    if (status === "error") {
+                        alert("Erro ao carregar a edição: " + xhr.status + " " + xhr.statusText);
+                    }
+                });
+            });
+
+            $(document).on('click', '.link-remover-pedido', function () {
+
+                document.getElementById('btn_voltar_pedidoCompra').style.display = 'none';
+                document.getElementById('alert_remove').style.display = '';
+
+                const idprod = $(this).data('idprod');
+                const idped = $(this).data('ped');
+                //const status = $(this).data('status');
+
+                Swal.fire({
+                    title: "você tem Certeza ?",
+                    text: "Este Produto será Removido do Pedido",
+                    icon: "warning",
+                    showCancelButton: true,
+                    confirmButtonColor: "#16C7F9",
+                    cancelButtonColor: "#FC4438",
+                    confirmButtonText: "Sim, Remover",
+                }).then((result) => {
+                    if (result.isConfirmed) {
+
+                        $.ajax({
+                            type: "GET",
+                            data: {
+                                idprod: idprod,
+                                idped: idped
+                            },
+                            url: "delete_pedidocompra",
+                            success: function (data) {
+                                console.log(data);
+                                $('#removeProd_' + idprod).remove();
+                                var table = $('#produtos_pedido_compra_edit').DataTable();
+                                table.clear().destroy();
+                                // Produtos_pedido_compra_edit();
+
+                                $('#produtos_pedido_compra_edit').DataTable({
+                                    data: data,
+                                    searching: false,       // remove barra de busca
+                                    paging: false,          // remove paginação
+                                    info: false,            // remove o texto "Mostrando X de Y"
+                                    lengthChange: false,    // remove o seletor de "Mostrar X registros"
+
+                                    columns: [
+                                        {
+                                            data: "nome_descricao"
+                                        },
+                                        {
+                                            data: "sku"
+                                        },
+                                        {
+                                            data: "unidade_descricao"
+                                        },
+                                        {
+                                            data: "det_quantidade"
+                                        },
+                                        {
+                                            data: "det_vlr_uni"
+                                        },
+                                        {
+                                            data: "det_valor_tot_tributos"
+                                        },
+                                        {
+                                            data: "det_valor_tot_prod"
+                                        },
+                                        {
+                                            data: null,
+                                            createdCell: function (td, cellData, rowData, row, col) {
+
+                                                $(td).html(`
+                                                    <div class="common-align gap-2 justify-content-start">
+                                                                     <a href="javascript:void(0)"
+                                                                         class="link-remover-pedido"
+                                                                         data-idprod="${rowData.id}"
+                                                                         data-ped="${rowData.det_id_pedido}">
+                                                                         <div class="div_remove_produto"
+                                                                             style="display:"><i
+                                                                                 class="fas fa-trash-alt"
+                                                                                 style="font-size:20px; font-size:20px; color: #fc564a;"
+                                                                                 data-bs-toggle="tooltip"
+                                                                                 data-bs-placement="top"
+                                                                                 class="fa-solid fa-arrows-rotate"
+                                                                                 title="Remover Produto"></i>
+                                                                         </div>
+                                                                     </a>
+                                                                 </div>
+                                                   
+                                            `)
+
+                                            }
+                                        }
+                                    ],
+                                    footerCallback: function (row, data, start, end, display) {
+
+                                        var api = this.api(),
+                                            data;
+
+                                        // converting to interger to find total
+                                        var intVal = function (i) {
+                                            return typeof i === 'string' ?
+                                                i.replace(/[\$,]/g, '') * 1 :
+                                                typeof i === 'number' ?
+                                                    i : 0;
+                                        };
+
+                                        var quatTotal = api
+                                            .column(3)
+                                            .data()
+                                            .reduce(function (a, b) {
+                                                return intVal(a) + intVal(b);
+                                            }, 0);
+
+                                        //console.log("valorQuantEdit");
+                                        //console.log(quatTotal);
+
+                                        $('#valorQuantEdit').val(quatTotal);
+
+                                        var TriTotal = api
+                                            .column(5)
+                                            .data()
+                                            .reduce(function (a, b) {
+                                                return intVal(a) + intVal(b);
+                                            }, 0);
+
+                                        //console.log("valorTotalTri");
+                                        //console.log(friTotal);
+
+                                        $('#valorTotalTri').val(TriTotal);
+
+                                        var friTotal = api
+                                            .column(6)
+                                            .data()
+                                            .reduce(function (a, b) {
+                                                return intVal(a) + intVal(b);
+                                            }, 0);
+
+                                        //console.log("valorTotalEdit");
+                                        //console.log(friTotal);
+
+                                        $('#valorTotalEdit').val(friTotal);
+                                    },
+
+                                });
+
+                                updateSums();
+
+                                Swal.fire({
+                                    title: "Sucesso!",
+                                    text: "",
+                                    icon: "success",
+                                    timer: 1000,
+                                    showConfirmButton: false
+                                });
+                            },
+                            error: function (error) {
+                                Swal.fire({
+                                    title: "Erro!",
+                                    text: "Ocorreu um erro ao salvar os dados.",
+                                    icon: "error",
+                                    showConfirmButton: true
+                                });
+                                console.log(error);
+                            }
+                        });
+                    }
+                });
+
+
+            });
+
+        });
+
+
+
+
+    });
+
+});
+
+function CadPedidosCompra() {
+    //alert('teste');
+    $("#retorno_pedidos_compras").load('pedidocompra_cad');
+}
+
+
+function VoltarPedidoCompraTeste() {
+
+    // const routeEditarProd = "{{ route('edit_produtos', ['id' => '__ID__']) }}";
+    $("#retorno_pedidos_compras").load('pedidocompra_index', function () {
+
+        // Esse código só roda DEPOIS da view ser carregada
+        $.ajax({
+            type: 'GET',
+            url: 'detalhes_pedidocompra',
+            dataType: 'json',
+            cache: false,
+            success: function (result) {
+                var newData = $.map(result.pedidos, function (el) {
+                    return el;
+                });
+
+                console.log(newData);
+                var groupColumn = 0;
+                var table = $('#row-grouping-table1').DataTable({
+                    data: newData,
+                    columnDefs: [{
+                        visible: false,
+                        targets: groupColumn,
+                        className: 'dt-body-left'
+                    }],
+                    columns: [{
+                        data: "ped_id"
+                    },
+                    {
+                        data: "prod_sku"
+                    },
+                    {
+                        data: "prod_nome_descricao"
+                    },
+                    {
+                        data: "prod_ncm"
+                    },
+                    {
+                        data: "prod_ncm"
+                    },
+                    {
+                        data: "centro_custo_codigo"
+                    },
+                    {
+                        data: "prod_ncm"
+                    },
+                    {
+                        data: "pdc_det_vlr_uni"
+                    },
+                    {
+                        data: "pdc_det_quantidade"
+                    },
+                    {
+                        data: "det_icms_perc"
+                    },
+                    {
+                        data: "det_icms_vlr"
+                    },
+                    {
+                        data: "det_ipi_perc"
+                    },
+                    {
+                        data: "det_ipi_vlr"
+                    },
+                    {
+                        data: "det_pis_perc"
+                    },
+                    {
+                        data: "det_pis_vlr"
+                    },
+                    {
+                        data: "det_cofins_perc"
+                    },
+                    {
+                        data: "det_cofins_vlr"
+                    },
+                    {
+                        data: "ped_valor_total_tributos"
+                    },
+                    {
+                        data: "ped_valor_total_produtos"
+                    },
+                    {
+                        data: "ped_valor_total_pedido"
+                    },
+                    {
+                        data: null,
+                        createdCell: function (td, cellData, rowData,
+                            row, col) {
+
+                            if (rowData.ped_status == 1) {
+
+                                $(td).html(`<button class="btn button-light-warning txt-warning">Em Aberto</button>`)
+
+                            } else if (rowData.ped_status == 2) {
+
+                                $(td).html(`<button class="btn button-light-success txt-success">Aprovado</button>`)
+
+
+                            } else if (rowData.ped_status == 4) {
+
+                                $(td).html(`<button class="btn button-light-danger txt-danger f-w-500">Cancelado</button>
+                                            `)
+                            }
+
+
+                        }
+                    },
+                    {
+                        data: null,
+                        createdCell: function (td, cellData, rowData,
+                            row, col) {
+
+                            if (rowData.ped_status == 2) {
+
+                                $(td).html(`
+                                                     <div class="common-align gap-2 justify-content-start">
+                                                              
+                                                                    <div class="dropdown icon-dropdown">
+                                                                        <button class="btn dropdown-toggle"
+                                                                            id="interactionDropdown" type="button"
+                                                                            data-bs-toggle="dropdown"
+                                                                            aria-expanded="false"
+                                                                            style="width: 40px;"><i
+                                                                                class="icon-more-alt"></i></button>
+                                                                        <div class="dropdown-menu dropdown-menu-end"
+                                                                            aria-labelledby="interactionDropdown"
+                                                                            style="background-color: #FFF;">
+                                                                            <a class="dropdown-item" href="#"
+                                                                                style="color: #000;">Entrada de
+                                                                                Mercadorias</a>
+                                                                            <div class="dropdown-divider"></div>                                                                           
+                                                                           
+                                                                            <a id="btn_canc" data-idped="${rowData.ped_id}"  data-cancelado="4" class="dropdown-item" href="#"
+                                                                                style="color: #000;"><i style="color: red;" class="fa-solid fa-caret-right"></i> Cancelado</a>
+                                                                        </div>
+                                                                    </div>
+                                                                </div>
+                                            `)
+
+                            } else if (rowData.ped_status == 4) {
+
+                                $(td).html(``)
+
+
+                            } else {
+
+                                $(td).html(`
+                                                     <div class="common-align gap-2 justify-content-start">
+                                                                    <a id="edit_button" style="display:" href="javascript:void(0)"
+                                                                        class="link-editar-pedido"
+                                                                        data-id="${rowData.ped_id}"><i
+                                                                            data-bs-toggle="tooltip"
+                                                                            data-bs-placement="top" title="Visualizar/Editar"
+                                                                            class="fa-solid fa-eye"
+                                                                            style="font-size:20px;"></i></a>
+                                                                    <div class="dropdown icon-dropdown">
+                                                                        <button class="btn dropdown-toggle"
+                                                                            id="interactionDropdown" type="button"
+                                                                            data-bs-toggle="dropdown"
+                                                                            aria-expanded="false"
+                                                                            style="width: 40px;"><i
+                                                                                class="icon-more-alt"></i></button>
+                                                                        <div class="dropdown-menu dropdown-menu-end"
+                                                                            aria-labelledby="interactionDropdown"
+                                                                            style="background-color: #FFF;">
+                                                                            <a class="dropdown-item" href="#"
+                                                                                style="color: #000;">Entrada de
+                                                                                Mercadorias</a>
+                                                                            <div class="dropdown-divider"></div>
+                                                                            <a id="btn_apv" data-idped="${rowData.ped_id}"  data-aprovado="2" class="dropdown-item" href="javascript:void(0)"
+                                                                                style="color: #000;"><i style="color: green;" class="fa-solid fa-caret-right"></i> Aprovado</a>                                                                            
+                                                                            <a id="btn_canc" data-idped="${rowData.ped_id}"  data-cancelado="4" class="dropdown-item"  href="javascript:void(0)"
+                                                                                style="color: #000;"><i style="color: red;" class="fa-solid fa-caret-right"></i> Cancelado</a>
+                                                                        </div>
+                                                                    </div>
+                                                                </div>
+                                            `)
+
+
+                            }
+
+
+                        }
+                    }
+                    ],
+                    order: [
+                        [groupColumn, "asc"]
+                    ],
+                    scrollCollapse: true,
+                    searchable: true,
+                    pageLength: 30,
+                    responsive: false,
+                    lengthMenu: [10, 15, 20, 25],
+                    details: false,
+                    autoWidth: false,
+                    layout: {
+                        topStart: {
+                            buttons: [{
+                                extend: "csv",
+                                className: "btn btn-outline-primary",
+                                title: 'Relatorio Pedidos',
+                                exportOptions: {
+                                    columns: [0, 2, 3, 4, 5, 6, 8, 9,
+                                        10, 11, 12, 13, 14, 15, 16,
+                                        17, 18, 19, 20, 21
+                                    ]
+                                }
+                            },
+                            {
+                                extend: "excel",
+                                className: "btn btn-outline-primary",
+                                title: 'Relatorio Pedidos',
+                                exportOptions: {
+                                    columns: [0, 2, 3, 4, 5, 6, 8, 9,
+                                        10, 11, 12, 13, 14, 15, 16,
+                                        17, 18, 19, 20, 21
+                                    ]
+                                }
+                            },
+                            ],
+                        },
+                        topEnd: {
+                            search: {
+                                placeholder: "Search here...",
+                            },
+                        },
+                    },
+                    drawCallback: function (settings) {
+                        var api = this.api();
+                        var rows = api.rows({
+                            page: "current"
+                        }).nodes();
+                        var last = null;
+
+                        api
+                            .column(groupColumn, {
+                                page: "current"
+                            })
+                            .data()
+                            .each(function (group, i) {
+                                if (last !== group) {
+                                    $(rows)
+                                        .eq(i)
+                                        .before(
+                                            '<tr class="group"style="background-color: #a7a7af59;" ><td colspan="21">' +
+                                            group + "</td></tr>");
+
+                                    last = group;
+                                }
+                            });
+                    },
+                });
+
+                // Order by the grouping
+                $("#row-grouping-table1 tbody").on("click", "tr.group", function () {
+                    var currentOrder = table.order()[0];
+                    if (currentOrder[0] === groupColumn && currentOrder[1] ===
+                        "asc") {
+                        table.order([groupColumn, "desc"]).draw();
+                    } else {
+                        table.order([groupColumn, "asc"]).draw();
+                    }
+                });
+            }
+        });
+
+    });
+
+}
+
+
+function cad_pedidosComprateste(element, id) {
+
+    //alert("entroucad");
+
+    var dt_ped_compra = $("#dt_ped_compra").val();
+    var tipo_compra = $("#tipo_compra").val();
+    var cond_ped_compra = $("#cond_ped_compra").val();
+    var frete_ped_compra = $("#frete_ped_compra").val();
+    var prazo_ped_compra = $("#prazo_ped_compra").val();
+    var ccagrupado = $("#ccagrupado").val();
+    var depositos = $("#depositos").val();
+    var forn_prod = $("#forn_prod").val();
+    var validationNitens = $("#validationNitens").val();
+    var validationSomaQtdes = $("#validationSomaQtdes").val();
+    var validationimp = $("#validationimp").val();
+    var validationTotalProds = $("#validationTotalProds").val();
+    var validationTotalVenda = $("#validationTotalVenda").val();
+    var csrfToken = $('meta[name="csrf-token"]').attr('content');
+
+    const form = $('#formPedidoCompra');
+
+    if (!form[0].checkValidity()) {
+        form.addClass('was-validated');
+        return;
+    }
+
+    Swal.fire({
+        title: "Tem certeza sim?",
+        icon: "warning",
+        showCancelButton: true,
+        confirmButtonText: "Salvar!",
+    }).then((result) => {
+        if (result.isConfirmed) {
+
+            var formData = new FormData();
+
+            // Campos principais
+            formData.append('dt_ped_compra', dt_ped_compra);
+            formData.append('tipo_compra', tipo_compra);
+            formData.append('cond_ped_compra', cond_ped_compra);
+            formData.append('frete_ped_compra', frete_ped_compra);
+            formData.append('prazo_ped_compra', prazo_ped_compra);
+            formData.append('ccagrupado', ccagrupado);
+            formData.append('depositos', depositos);
+            formData.append('forn_prod', forn_prod);
+            formData.append('validationNitens', validationNitens);
+            formData.append('validationSomaQtdes', validationSomaQtdes);
+            formData.append('validationimp', validationimp);
+            formData.append('validationTotalProds', validationTotalProds);
+            formData.append('validationTotalVenda', validationTotalVenda);
+
+            // Captura os produtos dinamicamente
+            var produtos = [];
+
+            $('input[name="validationsku[]"]').each(function (index) {
+
+                //console.log($('input[name="valorTotalTributos[]"]').eq(index).val());
+                var produto = {
+                    idProduto: $('select[name="validationprodutos[]"]').eq(index).val(),
+                    sku: $(this).val(),
+                    unid: $('input[name="validationunid[]"]').eq(index).val(),
+                    qtd: $('input[name="validationQuant[]"]').eq(index).val(),
+                    vlr_uni: $('input[name="validationVlr_uni[]"]').eq(index).val(),
+                    total: $('input[name="validationTotal[]"]').eq(index).val(),
+                    tributosprod: $('input[name="valorTotalTributos[]"]').eq(index).val(),
+                    icms_perc: $('input[name="icms_prod_percent[]"]').eq(index).val(),
+                    icms_vlr: $('input[name="icms_prod[]"]').eq(index).val(),
+                    ipi_perc: $('input[name="ipi_prod_percent[]"]').eq(index).val(),
+                    ipi_vlr: $('input[name="ipi_prod[]"]').eq(index).val(),
+                    pis_prod_percent: $('input[name="pis_prod_percent[]"]').eq(index).val(),
+                    pis_prod: $('input[name="pis_prod[]"]').eq(index).val(),
+                    cofins_prod_percent: $('input[name="cofins_prod_percent[]"]').eq(index).val(),
+                    cofins_prod: $('input[name="cofins_prod[]"]').eq(index).val()
+                };
+                produtos.push(produto);
+            });
+
+            console.log(produtos);
+
+            // Adiciona ao FormData como JSON
+            formData.append('produtos', JSON.stringify(produtos));
+
+            // Envio via AJAX
+            $.ajax({
+                type: "POST",
+                url: "create_pedidocompra",
+                headers: {
+                    'X-CSRF-TOKEN': csrfToken
+                },
+                data: formData,
+                processData: false,
+                contentType: false,
+                success: function (data) {
+                    Swal.fire({
+                        title: "Sucesso!",
+                        text: "Pedido Criado com sucesso!",
+                        icon: "success",
+                        timer: 1000,
+                        showConfirmButton: false
+                    }).then(() => {
+                        VoltarPedidoCompraTeste();
+                    });
+                },
+                error: function (error) {
+                    Swal.fire({
+                        title: "Erro!",
+                        text: "Ocorreu um erro ao salvar os dados.",
+                        icon: "error",
+                        showConfirmButton: true
+                    });
+                }
+            });
+        }
+    });
+}
+
+function edit_pedidosCompra(element) {
+
+    // alert('edit pedido');
+
+    var id_ped = $("#ped_id").val();
+    var dt_ped_compra = $("#dt_ped_compra").val();
+    var tipo_compra = $("#tipo_compra").val();
+    var cond_ped_compra = $("#cond_ped_compra").val();
+    var frete_ped_compra = $("#frete_ped_compra").val();
+    var prazo_ped_compra = $("#prazo_ped_compra").val();
+    var ccagrupado = $("#ccagrupado").val();
+    var depositos = $("#depositos").val();
+    var forn_prod = $("#forn_prod").val();
+    var validationNitens = $("#validationNitens").val();
+    var validationSomaQtdes = $("#validationSomaQtdes").val();
+    var validationimp = $("#validationimp").val();
+    var validationTotalProds = $("#validationTotalProds").val();
+    var validationTotalVenda = $("#validationTotalVenda").val();
+    var csrfToken = $('meta[name="csrf-token"]').attr('content');
+
+    // Validação de formulário
+    const form = $('#formEditPedidoCompra');
+    if (!form[0].checkValidity()) {
+        form.addClass('was-validated');
+        return;
+    }
+
+    Swal.fire({
+        title: "Tem certeza?",
+        icon: "warning",
+        showCancelButton: true,
+        confirmButtonText: "Salvar!",
+    }).then((result) => {
+        if (result.isConfirmed) {
+
+            var formData = new FormData();
+
+            // Adiciona todos os campos
+            formData.append('_token', csrfToken);
+            formData.append('id_ped', id_ped);
+            formData.append('dt_ped_compra', dt_ped_compra);
+            formData.append('tipo_compra', tipo_compra);
+            formData.append('cond_ped_compra', cond_ped_compra);
+            formData.append('frete_ped_compra', frete_ped_compra);
+            formData.append('prazo_ped_compra', prazo_ped_compra);
+            formData.append('ccagrupado', ccagrupado);
+            formData.append('depositos', depositos);
+            formData.append('forn_prod', forn_prod);
+            formData.append('validationNitens', validationNitens);
+            formData.append('validationSomaQtdes', validationSomaQtdes);
+            formData.append('validationimp', validationimp);
+            formData.append('validationTotalProds', validationTotalProds);
+            formData.append('validationTotalVenda', validationTotalVenda);
+
+            // Captura os produtos dinamicamente
+            var produtos = [];
+
+            $('input[name="validationsku[]"]').each(function (index) {
+
+                //console.log($('input[name="validationprodutos[]"]').eq(index).val());
+                var produto = {
+                    idProduto: $('select[name="validationprodutos[]"]').eq(index).val(),
+                    sku: $(this).val(),
+                    unid: $('input[name="validationunid[]"]').eq(index).val(),
+                    qtd: $('input[name="validationQuant[]"]').eq(index).val(),
+                    vlr_uni: $('input[name="validationVlr_uni[]"]').eq(index).val(),
+                    total: $('input[name="validationTotal[]"]').eq(index).val(),
+                    tributosprod: $('input[name="valorTotalTributos[]"]').eq(index).val(),
+                    icms_perc: $('input[name="icms_prod_percent[]"]').eq(index).val(),
+                    icms_vlr: $('input[name="icms_prod[]"]').eq(index).val(),
+                    ipi_perc: $('input[name="ipi_prod_percent[]"]').eq(index).val(),
+                    ipi_vlr: $('input[name="ipi_prod[]"]').eq(index).val(),
+                    pis_prod_percent: $('input[name="pis_prod_percent[]"]').eq(index).val(),
+                    pis_prod: $('input[name="pis_prod[]"]').eq(index).val(),
+                    cofins_prod_percent: $('input[name="cofins_prod_percent[]"]').eq(index).val(),
+                    cofins_prod: $('input[name="cofins_prod[]"]').eq(index).val()
+                };
+                produtos.push(produto);
+            });
+
+            //Adiciona ao FormData como JSON
+            formData.append('produtos', JSON.stringify(produtos));
+
+            $.ajax({
+                type: "POST",
+                url: "update_pedidocompra",
+                headers: {
+                    'X-CSRF-TOKEN': csrfToken
+                },
+                data: formData,
+                processData: false,
+                contentType: false,
+                success: function (data) {
+                    Swal.fire({
+                        title: "Sucesso!",
+                        text: "Pedido atualizado com sucesso!",
+                        icon: "success",
+                        timer: 1000,
+                        showConfirmButton: false
+                    }).then(() => {
+                        VoltarPedidoCompraTeste();
+                    });
+                },
+                error: function (error) {
+                    Swal.fire({
+                        title: "Erro!",
+                        text: "Ocorreu um erro ao salvar os dados.",
+                        icon: "error",
+                        showConfirmButton: true
+                    });
+                }
+            });
+        }
+
+    });
+}
+
+
+
+function cad_tributos_automatico(index) {
+
+    let valorRaw = $('#validationTotal_' + index).val() || '0';
+    let valorLimpo = valorRaw.replace(',', '.');
+    let valorTotal = parseFloat(valorLimpo) || 0;
+
+    // correge as variaveis caso a porcentagem for 0 ou  undefined
+    let icmsPercent = parseFloat(($('#icms_prod_percent_' + index).val() || '0').replace(',', '.')) || 0;
+    let ipiPercent = parseFloat(($('#ipi_prod_percent_' + index).val() || '0').replace(',', '.')) || 0;
+    let pisPercent = parseFloat(($('#pis_prod_percent_' + index).val() || '0').replace(',', '.')) || 0;
+    let cofinsPercent = parseFloat(($('#cofins_prod_percent_' + index).val() || '0').replace(',', '.')) || 0;
+
+    // Calcula os valores
+    let icmsValor = (valorTotal * icmsPercent / 100).toFixed(2);
+    let ipiValor = (valorTotal * ipiPercent / 100).toFixed(2);
+    let pisValor = (valorTotal * pisPercent / 100).toFixed(2);
+    let cofinsValor = (valorTotal * cofinsPercent / 100).toFixed(2);
+
+    // Atualiza os campos de valor
+    $('#icms_prod_' + index).val(icmsValor);
+    $('#ipi_prod_' + index).val(ipiValor);
+    $('#pis_prod_' + index).val(pisValor);
+    $('#cofins_prod_' + index).val(cofinsValor);
+
+    // Soma total de tributos
+    let totalTributos =
+        parseFloat(icmsValor) +
+        parseFloat(ipiValor) +
+        parseFloat(pisValor) +
+        parseFloat(cofinsValor);
+
+    $('#valorTotalTributos_' + index).val(totalTributos.toFixed(2));
+
+    let somaTotalTributos = 0;
+    $('[id^="valorTotalTributos_"]').each(function () {
+        let valor = parseFloat($(this).val().replace(',', '.')) || 0;
+        somaTotalTributos += valor;
+    });
+
+    $('#validationimp').val(somaTotalTributos.toFixed(2));
+
+    //total de tributo + total produto
+    let impRaw = $('#validationimp').val() || '0';
+    let totalProdsRaw = $('#validationTotalProds').val() || '0';
+
+    let imp = parseFloat(impRaw.replace(',', '.')) || 0;
+    let totalProds = parseFloat(totalProdsRaw.replace(',', '.')) || 0;
+
+    let totalVenda = (imp + totalProds).toFixed(2);
+    $('#validationTotalVenda').val(totalVenda);
+}
+
+
+function AcessarEditpedidoCompra(element) {
+
+    $("#forn_prod").prop('disabled', false);
+    $("#depositos").prop('disabled', false);
+    $("#ccagrupado").prop('disabled', false);
+    $("#frete_ped_compra").prop('disabled', false);
+    $("#tipo_compra").prop('disabled', false);
+    $("#cond_ped_compra").prop('readonly', false);
+    $("#prazo_ped_compra").prop('readonly', false);
+    $("#validationQuant_0").prop('readonly', false);
+    $("#validationVlr_uni_0").prop('readonly', false);
+    $("#validationprodutos_0").prop('disabled', false);
+
+    $("#textoTituloPedidoCompra").remove();
+    $("#textoTituloEditPedidoCompra").append('Editar - Pedido Compra');
+
+
+    document.getElementById('btn_alterar_pedidoCompra').style.display = 'none';
+    document.getElementById('btn_ped_prod').style.display = '';
+    //document.getElementById('div_remove').style.display = '';
+    document.querySelectorAll('.div_remove_produto').forEach(function (el) {
+        el.style.display = '';
+    });
+    document.getElementById('btn_cadastrar_pedidoCompra').style.display = '';
+
+
+}
+
+$(document).ready(function () {
+
+    $(document).on('click', '#btn_apv', function () {
+
+        //alert('aprovado');
+
+        const idped = $(this).data('idped');
+        const aprovado = $(this).data('aprovado');
+
+        Swal.fire({
+            title: "Deseja Aprovar Pedido?",
+            text: "",
+            icon: "warning",
+            showCancelButton: true,
+            confirmButtonColor: "#16C7F9",
+            cancelButtonColor: "#FC4438",
+            confirmButtonText: "Sim, Aprovar",
+        }).then((result) => {
+            if (result.isConfirmed) {
+
+                $.ajax({
+                    type: "GET",
+                    data: {
+                        status: aprovado,
+                        idped: idped
+                    },
+                    url: "updateStatusPedidoCompra",
+                    success: function (data) {
+                        Swal.fire({
+                            title: "Sucesso!",
+                            text: "",
+                            icon: "success",
+                            timer: 1000,
+                            showConfirmButton: false
+                        }).then(() => {
+                            VoltarPedidoCompraTeste();
+                        });
+                    },
+                    error: function (error) {
+                        Swal.fire({
+                            title: "Erro!",
+                            text: "Ocorreu um erro ao salvar os dados.",
+                            icon: "error",
+                            showConfirmButton: true
+                        });
+                        console.log(error);
+                    }
+                });
+            }
+        })
+
+
+    });
+
+
+    $(document).on('click', '#btn_canc', function () {
+
+        // alert('cancelado');
+
+        const idped = $(this).data('idped');
+        const cancelado = $(this).data('cancelado');
+
+        Swal.fire({
+            title: "Deseja Cancelar Pedido?",
+            text: "",
+            icon: "warning",
+            showCancelButton: true,
+            confirmButtonColor: "#16C7F9",
+            cancelButtonColor: "#FC4438",
+            confirmButtonText: "Sim, Cancelar",
+        }).then((result) => {
+            if (result.isConfirmed) {
+
+                $.ajax({
+                    type: "GET",
+                    data: {
+                        status: cancelado,
+                        idped: idped
+                    },
+                    url: "updateStatusPedidoCompra",
+                    success: function (data) {
+                        Swal.fire({
+                            title: "Sucesso!",
+                            text: "",
+                            icon: "success",
+                            timer: 1000,
+                            showConfirmButton: false
+                        }).then(() => {
+                            VoltarPedidoCompraTeste();
+                        });
+                    },
+                    error: function (error) {
+                        Swal.fire({
+                            title: "Erro!",
+                            text: "Ocorreu um erro ao salvar os dados.",
+                            icon: "error",
+                            showConfirmButton: true
+                        });
+                        console.log(error);
+                    }
+                });
+            }
+        })
+
+
+    });
+
+}); 

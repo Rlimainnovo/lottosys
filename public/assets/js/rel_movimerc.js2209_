@@ -1,0 +1,335 @@
+/* global window, document, fetch, URLSearchParams, alert */
+(function () {
+    "use strict";
+
+    function MovModule() {
+        // URLs
+        let URL_DATA, URL_EXPORT, SEL;
+
+        // DOM
+        let $form, $btn, $exp, $tbody, $sumE, $sumS, $sumBal, $sumT;
+        let $dep, $gal, $loc;
+
+        // Cache “ALL”
+        let DEPOSITOS = [];                 // [{id,nome}]
+        let GALPOES = [];                 // [{id,nome,deposito_id}]
+        let LOCAIS = [];                 // [{id,nome,galpao_id,deposito_id}]
+
+        // ----------------- Helpers -----------------
+        async function fetchJSON(url) {
+            const resp = await fetch(url, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+            if (!resp.ok) throw new Error(`HTTP ${resp.status} ao acessar ${url}`);
+            return await resp.json();
+        }
+        function esc(s) {
+            return String(s ?? '')
+                .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+        function fmtDateTime(v) {
+            if (!v) return '';
+            const s = String(v).replace('T', ' ').substring(0, 19); // YYYY-MM-DD HH:MM:SS
+            const [date, time = ''] = s.split(' ');
+            const [Y, M, D] = date.split('-');
+            return `${D}/${M}/${Y}${time ? ' ' + time : ''}`;
+        }
+        function fmtBRL(n) {
+            const val = Number(n || 0);
+            return val.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+        }
+        function numOrNull(v) { if (v === null || v === undefined || v === '') return null; const n = Number(v); return Number.isNaN(n) ? null : n; }
+        function opt(value, label) { const o = document.createElement('option'); o.value = String(value ?? ''); o.textContent = String(label ?? ''); return o; }
+        function clearAndFill(selectEl, items, includeAll = true) {
+            if (!selectEl) return;
+            const keep = selectEl.value;
+            selectEl.innerHTML = '';
+            if (includeAll) selectEl.appendChild(opt('', 'Todos'));
+            for (const it of (items || [])) selectEl.appendChild(opt(it.id, it.nome));
+            if ([...selectEl.options].some(o => o.value === keep)) selectEl.value = keep;
+        }
+        function setDisabled(el, on) { if (!el) return; el.disabled = !!on; el.classList.toggle('opacity-50', !!on); }
+        function tpl(urlTemplate, id) { return String(urlTemplate || '').replace('__ID__', encodeURIComponent(id)); }
+
+        // ----------------- Bind -----------------
+        function bindDom() {
+            $form = document.querySelector('#mov-filtros');
+            $btn = document.querySelector('#mov-buscar');
+            $exp = document.querySelector('#mov-export');
+            $tbody = document.querySelector('#mov-tabela tbody');
+            $sumE = document.querySelector('#mov-sum-entradas');
+            $sumS = document.querySelector('#mov-sum-saidas');
+            $sumBal = document.querySelector('#mov-sum-saldo');
+            $sumT = document.querySelector('#mov-sum-transf');
+
+            $dep = document.querySelector('#sel-deposito');
+            $gal = document.querySelector('#sel-galpao');
+            $loc = document.querySelector('#sel-local');
+
+            return !!($form && $btn && $exp && $tbody && $sumE && $sumS && $sumBal && $dep && $gal && $loc);
+        }
+        function readFilters() { const fd = new FormData($form); return Object.fromEntries(fd.entries()); }
+        function buildExportHref() { if (!URL_EXPORT || !$exp) return; const qs = new URLSearchParams(readFilters()).toString(); $exp.href = URL_EXPORT + '?' + qs; }
+        async function fetchData() {
+            const qs = new URLSearchParams(readFilters()).toString();
+            const resp = await fetch(URL_DATA + '?' + qs, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+            if (!resp.ok) throw new Error('Falha na requisição de dados');
+            return await resp.json();
+        }
+        function setLoading(on) {
+            if (!$btn) return;
+            $btn.disabled = on;
+            $btn.innerHTML = on
+                ? '<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>Carregando...'
+                : '<i class="bi bi-search"></i> Buscar';
+        }
+
+        // rótulo Tipo (regras)
+        function tipoPretty(r) {
+            const t = String(r.tipo || '').toUpperCase();
+            const origem = numOrNull(r.transfer_origem_local);
+            const destino = numOrNull(r.transfer_dest_local);
+
+            if (t === 'T' && (origem === 2 || destino === 2)) return 'Transferência (Destino)';
+            if (t === 'S' && (destino === 1 || origem === 1)) return 'Transferência (Origem)';
+
+            if (t === 'S' && origem == null && destino == null) return 'Saída';
+            if (t === 'E' && origem == null && destino == null) return 'Entrada';
+
+            if (t === 'E') return 'Entrada';
+            if (t === 'S') return 'Saída';
+            if (t === 'T') return 'Transferência';
+            return r.tipo ?? '';
+        }
+
+        // -------------- “ALL” agregando via suas rotas existentes --------------
+        const canAggregateAll = () =>
+            !!(SEL && SEL.depositos && SEL.galpoesPorDepositoTpl && SEL.locaisPorGalpaoTpl);
+
+        async function preloadAllAggregated() {
+            if (!canAggregateAll()) return false;
+
+            // 1) Depósitos
+            const deps = await fetchJSON(SEL.depositos);      // [{id,nome}]
+            DEPOSITOS = deps || [];
+
+            let gals = [];
+            let locs = [];
+
+            // 2) Para cada depósito, buscar TODOS os galpões
+            await Promise.all(
+                (DEPOSITOS || []).map(async d => {
+                    const urlG = tpl(SEL.galpoesPorDepositoTpl, d.id);
+                    const gList = await fetchJSON(urlG);          // [{id,nome}]
+                    const gWithDep = (gList || []).map(g => ({ ...g, deposito_id: d.id }));
+                    gals = gals.concat(gWithDep);
+
+                    // 3) Para cada galpão, buscar TODOS os locais
+                    await Promise.all(
+                        gWithDep.map(async g => {
+                            const urlL = tpl(SEL.locaisPorGalpaoTpl, g.id);
+                            const lList = await fetchJSON(urlL);      // [{id,nome}]
+                            const lWithParents = (lList || []).map(l => ({ ...l, galpao_id: g.id, deposito_id: d.id }));
+                            locs = locs.concat(lWithParents);
+                        })
+                    );
+                })
+            );
+
+            GALPOES = gals;
+            LOCAIS = locs;
+            return true;
+        }
+
+        // Preencher selects usando cache ALL
+        function fillAllSelectsInitial() {
+            clearAndFill($dep, DEPOSITOS, true);
+            clearAndFill($gal, GALPOES, true);
+            clearAndFill($loc, LOCAIS, true);
+        }
+        // Filtros usando cache
+        function filterGalpoesByDeposito(depositoId) {
+            return depositoId ? GALPOES.filter(g => String(g.deposito_id) === String(depositoId)) : GALPOES;
+        }
+        function filterLocais(depositoId, galpaoId) {
+            if (galpaoId) return LOCAIS.filter(l => String(l.galpao_id) === String(galpaoId));
+            if (depositoId) return LOCAIS.filter(l => String(l.deposito_id) === String(depositoId));
+            return LOCAIS;
+        }
+
+        // -------------- Eventos dos combos (usando cache ALL) --------------
+        async function onDepositoChange() {
+            const depId = $dep.value || '';
+            clearAndFill($gal, filterGalpoesByDeposito(depId), true);
+            clearAndFill($loc, filterLocais(depId, $gal.value || ''), true);
+            buildExportHref();
+        }
+        async function onGalpaoChange() {
+            const galId = $gal.value || '';
+            if (galId) {
+                const g = GALPOES.find(x => String(x.id) === galId);
+                if (g && $dep.value !== String(g.deposito_id)) {
+                    $dep.value = String(g.deposito_id);
+                    clearAndFill($gal, filterGalpoesByDeposito(g.deposito_id), true);
+                    $gal.value = galId;
+                }
+                clearAndFill($loc, LOCAIS.filter(l => String(l.galpao_id) === galId), true);
+            } else {
+                const depId = $dep.value || '';
+                clearAndFill($loc, filterLocais(depId, ''), true);
+            }
+            buildExportHref();
+        }
+        async function onLocalChange() {
+            const locId = $loc.value || '';
+            if (!locId) { buildExportHref(); return; }
+            const l = LOCAIS.find(x => String(x.id) === locId);
+            if (l) {
+                if ($gal.value !== String(l.galpao_id)) {
+                    $gal.value = String(l.galpao_id);
+                    clearAndFill($loc, LOCAIS.filter(x => String(x.galpao_id) === String(l.galpao_id)), true);
+                    $loc.value = String(l.id);
+                }
+                const g = GALPOES.find(x => String(x.id) === String(l.galpao_id));
+                if (g && $dep.value !== String(g.deposito_id)) {
+                    $dep.value = String(g.deposito_id);
+                    clearAndFill($gal, filterGalpoesByDeposito(g.deposito_id), true);
+                    $gal.value = String(l.galpao_id);
+                }
+            }
+            buildExportHref();
+        }
+
+        // ----------------- Grid -----------------
+        function renderRows(items) {
+            if (!$tbody) return;
+            $tbody.innerHTML = '';
+
+            if (!items || items.length === 0) {
+                const tr = document.createElement('tr');
+                tr.innerHTML = `<td colspan="11" class="text-center text-muted py-3">Sem resultados para os filtros informados.</td>`;
+                $tbody.appendChild(tr);
+                return;
+            }
+
+            for (const r of items) {
+                const t = String(r.tipo || '').toUpperCase();
+                const origem = numOrNull(r.transfer_origem_local);
+                const destino = numOrNull(r.transfer_dest_local);
+                const vtot = Number(r.valor_total ?? 0);
+
+                // Só contam como valor R$ quando são E/S puros
+                const isEntradaPura = (t === 'E' && origem == null && destino == null);
+                const isSaidaPura = (t === 'S' && origem == null && destino == null);
+
+                const entradaRS = isEntradaPura ? vtot : 0;
+                const saidaRS = isSaidaPura ? vtot : 0;
+                const saldoRS = entradaRS - saidaRS;
+
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+          <td>${fmtDateTime(r.created_at)}</td>
+          <td>${esc(r.tipo_label ?? tipoPretty(r))}</td>
+          <td>${Number(r.qtd ?? 0)}</td>
+          <td>${esc(r.sku ?? '')}</td>
+          <td>${esc(r.produto ?? '')}</td>
+          <td>${esc(r.deposito ?? '')}</td>
+          <td>${esc(r.galpao ?? '')}</td>
+          <td>${esc(r.local ?? '')}</td>
+          <td>${fmtBRL(entradaRS)}</td>
+          <td>${fmtBRL(saidaRS)}</td>
+          <td>${fmtBRL(saldoRS)}</td>
+        `;
+                $tbody.appendChild(tr);
+            }
+        }
+
+        function renderTotals(t) {
+            if ($sumE) $sumE.textContent = Number(t?.entradas ?? 0);
+            if ($sumS) $sumS.textContent = Number(t?.saidas ?? 0);
+            if ($sumBal) $sumBal.textContent = Number(t?.saldo ?? 0);
+            if ($sumT) $sumT.textContent = Number(t?.transferencias ?? 0);
+        }
+
+        async function run() {
+            buildExportHref();
+            setLoading(true);
+            try {
+                const data = await fetchData();
+                renderRows(data.data || []);
+                renderTotals(data.totais || {});
+            } catch (e) {
+                console.error(e);
+                alert('Não foi possível carregar os dados.');
+            } finally {
+                setLoading(false);
+            }
+        }
+
+        function attachEvents() {
+            $dep && $dep.addEventListener('change', onDepositoChange);
+            $gal && $gal.addEventListener('change', onGalpaoChange);
+            $loc && $loc.addEventListener('change', onLocalChange);
+
+            $btn && $btn.addEventListener('click', run);
+            $form && $form.addEventListener('change', buildExportHref);
+            $form && $form.addEventListener('input', function () {
+                clearTimeout($form.__t); $form.__t = setTimeout(buildExportHref, 250);
+            });
+            $form && $form.addEventListener('keydown', function (ev) {
+                if (ev.key === 'Enter') { ev.preventDefault(); run(); }
+            });
+        }
+
+        // ----------------- Init -----------------
+        return {
+            async init() {
+                const routes = (window.SC_ROUTES && window.SC_ROUTES.mov) || {};
+                URL_DATA = routes.data;
+                URL_EXPORT = routes.export;
+                SEL = routes.selects || {};
+                if (!URL_DATA) { console.warn('[MOV] URL_DATA ausente'); return; }
+                if (!bindDom()) { console.warn('[MOV] DOM do relatório não encontrado'); return; }
+
+                attachEvents();
+
+                // Carrega TODOS os combos (agregado pelas rotas existentes)
+                let allOk = false;
+                try { allOk = await preloadAllAggregated(); } catch (e) { console.error(e); allOk = false; }
+
+                if (allOk) {
+                    fillAllSelectsInitial();
+
+                    // Respeita pré-seleções (ex: ao voltar de uma exportação)
+                    const f = readFilters();
+                    if (f.deposito) {
+                        $dep.value = String(f.deposito);
+                        clearAndFill($gal, filterGalpoesByDeposito(f.deposito), true);
+                    }
+                    if (f.galpao) {
+                        $gal.value = String(f.galpao);
+                        clearAndFill($loc, LOCAIS.filter(l => String(l.galpao_id) === String(f.galpao)), true);
+                    } else {
+                        clearAndFill($loc, filterLocais(f.deposito || '', ''), true);
+                    }
+                    if (f.local) $loc.value = String(f.local);
+                } else {
+                    // fallback mínimo (caso alguma rota falhe)
+                    await (async () => {
+                        try {
+                            if (SEL?.depositos) {
+                                const list = await fetchJSON(SEL.depositos);
+                                clearAndFill($dep, list, true);
+                            }
+                        } catch (e) { console.error(e); }
+                    })();
+                }
+
+                await run();
+            }
+        };
+    }
+
+    // singleton
+    window.MOV = window.MOV || MovModule();
+})();

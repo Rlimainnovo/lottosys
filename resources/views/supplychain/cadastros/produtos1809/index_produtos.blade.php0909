@@ -1,0 +1,129 @@
+<div class="col-sm-12">
+    <div class="container-fluid product-report-wrapper">
+        <div class="row">
+            <div class="col-12">
+                <div class="card">
+                    <div class="card-header card-no-border">
+                        <div class="card-header-right-icon">
+                            <a class="btn btn-primary f-w-500" id="btn_grupo_bens" onclick="CadProdutos();">Incluir Produtos</a>
+                        </div>
+                    </div>
+                    <div class="card-body">
+                        <div class="top-body">
+                            <div class="row common-f-start g-sm-3 g-2">
+
+                            </div>
+                        </div>
+                        <div class="product-report">
+                            <div class="recent-table table-responsive custom-scrollbar">
+                                <table class="table" id="produtos">
+                                    <thead>
+                                        <tr>
+                                            <th style="text-align: left;"><span class="c-o-light f-w-600">ID</span></th>
+                                            <th style="text-align: left;"><span class="c-o-light f-w-600">Código (SKU)</span></th>
+                                            <th style="text-align: left;"><span class="c-o-light f-w-600">Nome</span></th>                                            
+                                            <th style="text-align: left;"><span class="c-o-light f-w-600">Unidade</span></th>
+                                            <th style="text-align: left;"><span class="c-o-light f-w-600">Status</span></th>                                          
+                                            <th style="text-align: left;"><span class="c-o-light f-w-600">Ações</span></th>                                            
+                                            <th style="display:none;"><span class="c-o-light f-w-600">APELIDO</span></th>
+                                            <th style="display:none;"><span class="c-o-light f-w-600">CÓDIGO FORNECEDOR NOTA</span></th>
+                                            <th style="display:none;"><span class="c-o-light f-w-600">CATEGORIA</span></th>
+                                            <th style="display:none;"><span class="c-o-light f-w-600">NCM</span></th>
+                                            <th style="display:none;"><span class="c-o-light f-w-600">CEST</span></th>
+                                            <th style="display:none;"><span class="c-o-light f-w-600">VALOR</span></th>
+                                            <th style="display:none;"><span class="c-o-light f-w-600">%ICMS</span></th>
+                                            <th style="display:none;"><span class="c-o-light f-w-600">%IPI</span></th>
+                                            <th style="display:none;"><span class="c-o-light f-w-600">%PIS</span></th>
+                                            <th style="display:none;"><span class="c-o-light f-w-600">%COFINS</span></th>
+                                            <th style="display:none;"><span class="c-o-light f-w-600">%ICMS</span></th>
+                                            <th style="display:none;"><span class="c-o-light f-w-600">%ICMS ST</span></th>
+                                            <th style="display:none;"><span class="c-o-light f-w-600">PISCO MONOFASICO</span></th>
+                                            <th style="display:none;"><span class="c-o-light f-w-600">DISTRITO</span></th>
+                                            <th style="display:none;"><span class="c-o-light f-w-600">FORNECEDOR</span></th>
+                                            <th style="display:none;"><span class="c-o-light f-w-600">CNPJ</span></th>
+                                            <th style="display:none;"><span class="c-o-light f-w-600">INSCRIÇÃO ESTADUAL</span></th>
+                                            <th style="display:none;"><span class="c-o-light f-w-600">CEP</span></th>
+                                            <th style="display:none;"><span class="c-o-light f-w-600">ENDEREÇO</span></th>
+                                            <th style="display:none;"><span class="c-o-light f-w-600">NUMERO</span></th>                                           
+                                            <th style="display:none;"><span class="c-o-light f-w-600">BAIRRO</span></th>
+                                            <th style="display:none;"><span class="c-o-light f-w-600">TELEFONE</span></th>
+                                            <th style="display:none;"><span class="c-o-light f-w-600">VENDEDOR</span></th>
+                                            <th style="display:none;"><span class="c-o-light f-w-600">ESTOQUE MINIMO</span></th>
+                                            <th style="display:none;"><span class="c-o-light f-w-600">ESTOQUE MAXIMO</span></th>
+                                            <th style="display:none;"><span class="c-o-light f-w-600">PRAZO REPOSIÇÃO</span></th>
+                                            <th style="display:none;"><span class="c-o-light f-w-600">OBSERVAÇÃO</span></th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach ($produtos as $prod )
+                                        <tr>
+                                            <td>{{ $prod->id }}</td>                                           
+                                            <td>{{ $prod->sku }}</td>
+                                            <td style="text-align: left;">{{ $prod->nome_descricao }}</td>
+                                            <td style="text-align: left;">{{ $prod->unidade_descricao }}</td>
+                                            @if($prod->id_status == '1')
+                                            <td style="text-align: left;">Ativo</td>
+                                            @else
+                                            <td style="text-align: left;">Inativo</td>
+                                            @endif
+                                             <td>
+                                                <div class="common-align gap-2 justify-content-start">
+                                                    @if($prod->id_status == '1')
+                                                    <a href="javascript:void(0)" class="link-view-prod" data-id="{{$prod->id}}"><i class="fa-solid fa-eye" style="font-size:20px;"></i> </a>
+
+                                                    <div class="d-flex">
+                                                        <div class="text-end icon-state">
+                                                            <label class="switch mb-0">
+                                                                <input id="omycheckboxprod" type="checkbox"  data-id="{{$prod->id}}" onclick="getValueProd(this)" checked>
+                                                                <span class="switch-state bg-primary"></span>
+                                                            </label>
+                                                        </div>
+                                                    </div>                                                    
+                                                    @else
+                                                    <div class="d-flex">
+                                                        <div class="text-end icon-state"><label class="switch mb-0"><input id="omycheckboxprod" type="checkbox"  data-id="{{$prod->id}}" onclick="getValueProd(this)"><span class="switch-state bg-primary"></span></label>
+                                                        </div>
+                                                    </div>
+                                                    @endif
+                                                </div>
+                                            </td>  
+                                            <td style="display:none;">{{ $prod->apelido }}</td>
+                                            <td style="display:none;">{{ $prod->cod_forn_nota }}</td>
+                                            <td style="display:none;">{{ $prod->tipo_item_descricao }}</td>
+                                            <td style="display:none;">{{ $prod->ncm }}</td>
+                                            <td style="display:none;">{{ $prod->cest }}</td>
+                                            <td style="display:none;">{{ $prod->preco }}</td>
+                                            <td style="display:none;">{{ $prod->icms }}</td>
+                                            <td style="display:none;">{{ $prod->ipi }}</td>
+                                            <td style="display:none;">{{ $prod->pis }}</td>
+                                            <td style="display:none;">{{ $prod->cofins }}</td>
+											<td style="display:none;">{{ $prod->icms }}</td>
+                                            <td style="display:none;">{{ $prod->icms_st }}</td>
+                                            <td style="display:none;">{{ $prod->pisco_monofasico }}</td>
+                                            <td style="display:none;">{{ $prod->distrito }}</td>    
+                                            <td style="display:none;">{{ $prod->nome_fantasia }}</td>    
+                                            <td style="display:none;">{{ $prod->cnpj }}</td>
+                                            <td style="display:none;">{{ $prod->inscricao_estadual }}</td> 
+                                            <td style="display:none;">{{ $prod->cep }}</td>    
+                                            <td style="display:none;">{{ $prod->endereco }}</td>  
+                                            <td style="display:none;">{{ $prod->numero }}</td>                                               
+                                            <td style="display:none;">{{ $prod->bairro }}</td>  
+                                            <td style="display:none;">{{ $prod->telefone }}</td>  
+                                            <td style="display:none;">{{ $prod->vendedor }}</td>  
+                                            <td style="display:none;">{{ $prod->estoque_minimo }}</td>  
+                                            <td style="display:none;">{{ $prod->estoque_maximo }}</td>  
+                                            <td style="display:none;">{{ $prod->prazo_reposicao }}</td>  
+                                            <td style="display:none;">{{ $prod->obs }}</td>  
+                                                                                     
+                                        </tr>
+                                        @endforeach
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>

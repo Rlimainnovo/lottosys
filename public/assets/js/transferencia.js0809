@@ -1,0 +1,416 @@
+// public/assets/js/transferencia.js
+; (function ($, window, document) {
+    "use strict";
+
+    const TAB_SEL = 'a#transf-prod-tab[data-bs-toggle="pill"]';
+    const PANE_SEL = '#transf_prod';
+    const TARGET = '#retorno_transf_produtos';
+
+    const R = (window.SC_ROUTES || {});
+    const CSRF = document.querySelector('meta[name="csrf-token"]')
+        ? document.querySelector('meta[name="csrf-token"]').getAttribute('content')
+        : '';
+
+    const nf3 = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 3 });
+    let carregado = false;
+
+    // --- carrega o parcial da aba ---
+    async function loadParcial(force = false) {
+        if (!R.transfIndex) return;
+        if (carregado && !force) return;
+        const $t = $(TARGET);
+        $t.html('<div class="p-3 text-center">Carregando transferência de produtos…</div>');
+        try {
+            const html = await $.get(R.transfIndex + '?partial=1');
+            $t.html(html);
+            carregado = true;
+            bindInside();
+        } catch (e) {
+            console.error(e);
+            $t.html('<div class="alert alert-danger m-3">Falha ao carregar a tela.</div>');
+        }
+    }
+
+    // --- eventos dentro do parcial ---
+    function bindInside() {
+        // Filtro/Resumo
+        const $busca = $('#busca_produto'), $produtoId = $('#produto_id');
+        const $dtIni = $('#dt_ini'), $dtFim = $('#dt_fim'), $btnBuscar = $('#btn_buscar');
+        const $tblResumoBody = $('#tbl_resumo tbody'), $tblTotaisBody = $('#tbl_totais tbody');
+        const $tblHistBody = $('#tbl_hist tbody');   // histórico
+
+        // Botão que abre a modal
+        const $btnOpenModal = $('#btn_open_modal').prop('disabled', true);
+        $btnOpenModal.on('click', () => { const m = getModal(); if (m) m.show(); });
+
+        // Modal
+        const modalEl = document.getElementById('modal_transferencia');
+        const getModal = () => modalEl ? (bootstrap.Modal.getInstance(modalEl) || new bootstrap.Modal(modalEl)) : null;
+
+        // Imagem do produto
+        const $imgWrap = $('#produto_imagem_wrapper');
+        const $img = $('#produto_imagem');
+        function buildImgUrl(p) {
+            if (p && p.image_url) return p.image_url;
+            if (p && p.anexo) return '/storage/produtos/' + p.anexo;
+            return null;
+        }
+        function showProdutoImage(p) {
+            const url = buildImgUrl(p);
+            if (url) {
+                $img.attr('src', url);
+                $imgWrap.show();
+            } else {
+                $img.attr('src', '');
+                $imgWrap.hide();
+            }
+        }
+
+        // Transferência (dep -> galpão -> local) – campos estão na modal
+        const $depOrigem = $('#dep_origem');
+        const $galpOrigem = $('#galpao_origem');
+        const $endOrigem = $('#end_origem');
+        const $depDestino = $('#dep_destino');
+        const $galpDestino = $('#galpao_destino');
+        const $endDestino = $('#end_destino');
+        const $qtd = $('#qtd');
+        const $btnTransf = $('#btn_transferir');
+        const $btnLimpar = $('#btn_limpar');
+
+        // Motivo Transferência (select)
+        const $motivo = $('#motivo_transfer');
+
+        // Garante opções do select (se o HTML não trouxe)
+        (function ensureMotivos() {
+            if (!$motivo.length) return;
+            if ($motivo.find('option').length <= 1) {
+                const motivos = [
+                    'Saída para teste e Manutenção',
+                    'Saída para Manutenção Interna de VLT',
+                    'Retorno pós teste ou Manutenção',
+                ];
+                const opts = ['<option value="">Selecione...</option>']
+                    .concat(motivos.map(m => `<option>${m}</option>`));
+                $motivo.html(opts.join(''));
+            }
+        })();
+
+        // -------- autocomplete simples --------
+        let timer = null, $popup = null;
+        function hidePopup() { if ($popup) { $popup.remove(); $popup = null; } }
+        $busca.on('input', function () {
+            clearTimeout(timer);
+            const q = this.value.trim();
+            if (!R.transfBuscarProd || q.length < 2) { hidePopup(); return; }
+            timer = setTimeout(async () => {
+                try {
+                    const url = new URL(R.transfBuscarProd, window.location.origin);
+                    url.searchParams.set('q', q);
+                    const items = await $.get(url.toString());
+                    showPopup(Array.isArray(items) ? items : []);
+                } catch { hidePopup(); }
+            }, 250);
+        });
+        $busca.on('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $btnBuscar.click(); } });
+        function showPopup(items) {
+            hidePopup();
+            if (!items.length) return;
+            $popup = $('<div class="position-absolute bg-white border rounded w-100 shadow-sm"></div>');
+            $popup.css({ zIndex: 1000, maxHeight: '260px', overflowY: 'auto', marginTop: '2px' });
+
+            items.forEach(p => {
+                const sku = (p.sku ?? '') + '';
+                const nome = (p.nome_descricao ?? '') + '';
+                const nick = (p.apelido ?? '') + ''; // << apelido
+
+                const linhaPrincipal = `${sku ? sku + ' — ' : ''}${nome || nick || '(sem descrição)'}`;
+                const sub = nick ? `<div class="small text-muted">apelido: ${nick}</div>` : '';
+
+                const $it = $(`
+      <button type="button" class="w-100 text-start px-2 py-2 btn btn-link" style="text-decoration:none">
+        <div>${linhaPrincipal}</div>
+        ${sub}
+      </button>
+    `);
+
+                $it.on('click', () => {
+                    // o campo visível pode mostrar sku + melhor rótulo
+                    const rotulo = nick || nome || sku || p.id;
+                    $busca.val(`${sku ? sku + ' — ' : ''}${rotulo}`);
+                    $produtoId.val(p.id);
+                    $('#produto_info').removeClass('d-none');
+                    $('#produto_rotulo').text(rotulo);
+                    showProdutoImage(p);
+                    hidePopup();
+                });
+
+                $popup.append($it);
+            });
+
+            $busca.parent().css('position', 'relative').append($popup);
+        }
+        $(document).on('click', e => { if ($popup && !$popup[0].contains(e.target) && e.target !== $busca[0]) hidePopup(); });
+
+        // -------- Buscar / Resumo / Totais / Histórico --------
+        $btnBuscar.on('click', async () => {
+            const pid = +$produtoId.val() || 0;
+            if (!pid) return alert('Selecione um produto pela busca.');
+            if (!R.transfResumo) return alert('Rota de resumo não configurada.');
+
+            const url = new URL(R.transfResumo, window.location.origin);
+            url.searchParams.set('produto_id', pid);
+            if ($dtIni.val()) url.searchParams.set('dt_ini', $dtIni.val());
+            if ($dtFim.val()) url.searchParams.set('dt_fim', $dtFim.val());
+
+            $tblResumoBody.html('<tr><td colspan="8" class="text-center">Carregando…</td></tr>');
+            try {
+                const j = await $.get(url.toString());
+                if (!j.ok) throw new Error(j.message || 'Erro ao buscar resumo.');
+                renderResumo(j.resumo_enderecos || []);
+                renderTotais(j.totais_por_deposito || []);
+                await carregarDepositos();
+                await carregarHistorico(pid, $dtIni.val(), $dtFim.val());
+
+                if (j.produto) {
+                    showProdutoImage(j.produto);
+                    if (j.produto.nome || j.produto.sku) {
+                        $('#produto_info').removeClass('d-none');
+                        $('#produto_rotulo').text(j.produto.nome || j.produto.sku || j.produto.id);
+                    }
+                }
+
+                $('#card_resumo').removeClass('d-none');
+                $btnOpenModal.prop('disabled', false);
+            } catch (err) {
+                console.error(err);
+                $tblResumoBody.html('<tr><td colspan="8" class="text-center text-danger">Falha ao carregar.</td></tr>');
+            }
+        });
+
+        function renderResumo(rows) {
+            $tblResumoBody.empty();
+            if (!rows.length) {
+                $tblResumoBody.append('<tr><td colspan="8" class="text-center text-muted">Sem movimentações para este produto.</td></tr>');
+                return;
+            }
+            const frg = document.createDocumentFragment();
+            rows.forEach(r => {
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+          <td>${r.deposito ?? ''}</td>
+          <td>${r.galpao ?? ''}</td>
+          <td>${r.rua ?? '-'}</td>
+          <td>${r.local ?? '-'}</td>
+          <td class="text-end">${nf3.format(+r.estoque_fisico || 0)}</td>
+          <td class="text-end">${nf3.format(+r.reservado || 0)}</td>
+          <td class="text-end fw-semibold">${nf3.format(+r.saldo_disponivel || 0)}</td>
+          <td class="text-center">
+            <button 
+              data-dep="${r.deposito_id}" 
+              data-galpao="${r.galpao_id || ''}" 
+              data-end="${r.endereco_id || ''}" 
+              class="btn btn-sm btn-outline-primary sel-origem">
+              Usar como origem
+            </button>
+          </td>`;
+                frg.appendChild(tr);
+            });
+            $tblResumoBody.append(frg);
+        }
+
+        function renderTotais(rows) {
+            $tblTotaisBody.empty();
+            if (!rows.length) {
+                $tblTotaisBody.append('<tr><td colspan="4" class="text-center text-muted">Sem dados.</td></tr>');
+                return;
+            }
+            const frg = document.createDocumentFragment();
+            rows.forEach(r => {
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+          <td>${r.deposito ?? ''}</td>
+          <td class="text-end">${nf3.format(+r.fisico || 0)}</td>
+          <td class="text-end">${nf3.format(+r.reservado || 0)}</td>
+          <td class="text-end fw-semibold">${nf3.format(+r.disponivel || 0)}</td>`;
+                frg.appendChild(tr);
+            });
+            $tblTotaisBody.append(frg);
+        }
+
+        // -------- Histórico --------
+        async function carregarHistorico(produtoId, dtIni, dtFim) {
+            if (!R.transfHistorico) return;
+            const url = new URL(R.transfHistorico, window.location.origin);
+            url.searchParams.set('produto_id', produtoId);
+            if (dtIni) url.searchParams.set('dt_ini', dtIni);
+            if (dtFim) url.searchParams.set('dt_fim', dtFim);
+
+            $tblHistBody.html('<tr><td colspan="9" class="text-center">Carregando…</td></tr>');
+            try {
+                const j = await $.get(url.toString());
+                if (!j.ok) throw new Error(j.message || 'Erro ao carregar histórico.');
+                renderHistorico(j.historico || []);
+            } catch (e) {
+                console.error(e);
+                $tblHistBody.html('<tr><td colspan="9" class="text-center text-danger">Falha ao carregar.</td></tr>');
+            }
+        }
+
+        function renderHistorico(rows) {
+            $tblHistBody.empty();
+            if (!rows.length) {
+                $tblHistBody.append('<tr><td colspan="9" class="text-center text-muted">Sem movimentações.</td></tr>');
+                return;
+            }
+            const frg = document.createDocumentFragment();
+            rows.forEach(r => {
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+          <td>${r.data ?? ''}</td>
+          <td>${r.operacao ?? ''}</td>
+          <td>${r.deposito ?? ''}</td>
+          <td>${r.galpao ?? ''}</td>
+          <td>${r.rua ?? '-'}</td>
+          <td>${r.local ?? '-'}</td>
+          <td class="text-end">${r.entrada != null ? nf3.format(+r.entrada) : ''}</td>
+          <td class="text-end">${r.saida != null ? nf3.format(+r.saida) : ''}</td>
+          <td class="text-end fw-semibold">${nf3.format(+r.saldo || 0)}</td>`;
+                frg.appendChild(tr);
+            });
+            $tblHistBody.append(frg);
+        }
+
+        // -------- Combos em cascata (Dep -> Galpão -> Local) --------
+        async function carregarDepositos() {
+            if (!R.transfDepositos) return;
+            const deps = await $.get(R.transfDepositos);
+            const opts = ['<option value="">Selecione...</option>'].concat((deps || []).map(d => `<option value="${d.id}">${d.nome}</option>`)).join('');
+            $depOrigem.html(opts); $depDestino.html(opts);
+            $galpOrigem.html('<option value="">Selecione o depósito...</option>');
+            $galpDestino.html('<option value="">Selecione o depósito...</option>');
+            $endOrigem.html('<option value="">Selecione o galpão...</option>');
+            $endDestino.html('<option value="">(opcional)</option>');
+        }
+
+        async function carregarGalpoes(depId, $sel) {
+            if (!depId || !R.transfGalpoesDep) { $sel.html('<option value="">Selecione o depósito...</option>'); return; }
+            const url = R.transfGalpoesDep.replace('__ID__', encodeURIComponent(depId));
+            const rows = await $.get(url);
+            $sel.html(
+                (rows && rows.length)
+                    ? '<option value="">Selecione...</option>' + rows.map(g => `<option value="${g.id}">${g.nome}</option>`).join('')
+                    : '<option value="">(Sem galpões)</option>'
+            );
+        }
+
+        async function carregarLocais(galpId, $sel, destino = false) {
+            if (!galpId || !R.transfLocaisGalp) {
+                $sel.html(destino ? '<option value="">(opcional)</option>' : '<option value="">Selecione o galpão...</option>');
+                return;
+            }
+            const url = R.transfLocaisGalp.replace('__ID__', encodeURIComponent(galpId));
+            const rows = await $.get(url);
+            $sel.html(
+                (rows && rows.length)
+                    ? '<option value="">Selecione...</option>' + rows.map(l => `<option value="${l.id}">${[l.rua, l.local].filter(Boolean).join(' / ')}</option>`).join('')
+                    : (destino ? '<option value="">(Sem locais — opcional)</option>' : '<option value="">(Sem locais)</option>')
+            );
+        }
+
+        $depOrigem.on('change', async () => { await carregarGalpoes($depOrigem.val(), $galpOrigem); $endOrigem.html('<option value="">Selecione o galpão...</option>'); });
+        $depDestino.on('change', async () => { await carregarGalpoes($depDestino.val(), $galpDestino); $endDestino.html('<option value="">(opcional)</option>'); });
+
+        $galpOrigem.on('change', () => carregarLocais($galpOrigem.val(), $endOrigem, false));
+        $galpDestino.on('change', () => carregarLocais($galpDestino.val(), $endDestino, true));
+
+        // -------- Selecionar origem pelo resumo (preenche os campos na modal) --------
+        $tblResumoBody.on('click', '.sel-origem', async function () {
+            const depId = $(this).data('dep');
+            const galpId = $(this).data('galpao');
+            const endId = $(this).data('end');
+            if (depId) { $depOrigem.val(String(depId)); await carregarGalpoes(depId, $galpOrigem); }
+            if (galpId) { $galpOrigem.val(String(galpId)); await carregarLocais(galpId, $endOrigem, false); }
+            if (endId) { $endOrigem.val(String(endId)); }
+            const m = getModal(); if (m) m.show();
+        });
+
+        // -------- Transferir (galpão OU local) + Motivo obrigatório --------
+        $btnTransf.on('click', async () => {
+            if (!R.transfStore) return alert('Rota de gravação não configurada.');
+
+            // pega o texto do motivo selecionado
+            const motivoTexto = ($motivo.val() || '').trim()
+                ? $motivo.find('option:selected').text().trim()
+                : '';
+
+            const payload = {
+                produto_id: +($produtoId.val() || 0),
+                endereco_origem: +($endOrigem.val() || 0),
+                endereco_destino: +($endDestino.val() || 0),
+                galpao_origem_id: +($galpOrigem.val() || 0),
+                galpao_destino_id: +($galpDestino.val() || 0),
+                qtd: parseFloat(($qtd.val() || '0').toString().replace(',', '.')) || 0,
+                obs: motivoTexto // backend salva em obs_lanc
+            };
+
+            if (!payload.produto_id) { alert('Selecione um produto.'); return; }
+            if (!payload.endereco_origem && !payload.galpao_origem_id) {
+                alert('Informe a ORIGEM (galpão ou local).'); return;
+            }
+            if (!payload.endereco_destino && !payload.galpao_destino_id) {
+                alert('Informe o DESTINO (galpão ou local).'); return;
+            }
+            const mesmaLocal = payload.endereco_origem && payload.endereco_destino && (payload.endereco_origem === payload.endereco_destino);
+            const mesmoGalpao = !payload.endereco_origem && !payload.endereco_destino && payload.galpao_origem_id && payload.galpao_destino_id && (payload.galpao_origem_id === payload.galpao_destino_id);
+            if (mesmaLocal || mesmoGalpao) { alert('Origem e destino devem ser diferentes.'); return; }
+            if (payload.qtd <= 0) { alert('Informe uma quantidade válida.'); return; }
+            if (!payload.obs) { alert('Selecione o motivo da transferência.'); $motivo.focus(); return; }
+
+            try {
+                const res = await fetch(R.transfStore, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': CSRF },
+                    body: JSON.stringify(payload)
+                });
+                const j = await res.json();
+                if (!j.ok) throw new Error(j.message || 'Erro ao transferir.');
+
+                alert('Transferência concluída!');
+                $('#btn_buscar').trigger('click'); // recarrega resumo/histórico
+                $qtd.val(''); $motivo.val('');
+                const m = getModal(); if (m) m.hide();
+            } catch (err) {
+                alert(err.message);
+            }
+        });
+
+        // -------- Limpar (limpa tudo e desabilita o botão da modal) --------
+        $btnLimpar.on('click', () => {
+            $produtoId.val(''); $busca.val(''); $dtIni.val(''); $dtFim.val('');
+            $('#card_resumo').addClass('d-none');
+            $tblResumoBody.empty(); $tblTotaisBody.empty();
+            $tblHistBody && $tblHistBody.empty();
+            $depOrigem.val(''); $depDestino.val('');
+            $galpOrigem.html('<option value="">Selecione o depósito...</option>');
+            $galpDestino.html('<option value="">Selecione o depósito...</option>');
+            $endOrigem.html('<option value="">Selecione o galpão...</option>');
+            $endDestino.html('<option value="">(opcional)</option>');
+            $qtd.val(''); $motivo.val('');
+            $btnOpenModal.prop('disabled', true);
+
+            if ($imgWrap.length) { $img.attr('src', ''); $imgWrap.hide(); }
+            const m = getModal(); if (m) m.hide();
+        });
+
+        // Reset leve ao fechar a modal
+        if (modalEl) {
+            modalEl.addEventListener('hidden.bs.modal', () => { $qtd.val(''); /* mantém motivo */ });
+        }
+    }
+
+    // dispara quando abre a aba
+    $(document).on('shown.bs.tab', TAB_SEL, () => loadParcial(false));
+    if ($(PANE_SEL).hasClass('show') && $(PANE_SEL).hasClass('active')) loadParcial(false);
+    window.reloadTransferencias = () => loadParcial(true);
+
+})(jQuery, window, document);

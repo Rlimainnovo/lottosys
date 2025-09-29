@@ -1,0 +1,929 @@
+$(function () {
+    "use strict";
+
+    $(document).ready(function () {
+
+        const routeEditarForncedores = window.routeEditarForncedores;
+        //const routeViewForn = window.routeViewForn;
+
+        $("#fornecedores-pill-tab").click(function () {
+
+            $("#retorno_fornecedores").load('fornecedores_index', function () {
+
+                // Esse código só roda DEPOIS da view ser carregada
+                $.ajax({
+                    type: 'GET',
+                    url: 'detalhes_fornecedores',
+                    dataType: 'json',
+                    cache: false,
+                    success: function (result) {
+                        var newData = $.map(result.fornecedores, function (el) {
+                            return el;
+                        });
+
+                        var ct = $('#fonecedores').DataTable({
+                            data: newData,
+                            columnDefs: [
+                                {
+                                    targets: [0, 1, 2, 3, 4], className: 'dt-body-left'
+
+                                } // Alinha a segunda e terceira coluna à direita
+                            ],
+                            columns: [
+                                { title: "Código", data: "id_fornecedor", className: 'dt-body-left' },
+                                { title: "Nome", data: "nome", className: 'dt-body-left' },
+                                { title: "CNPJ", data: "cnpj", className: 'dt-body-left' },
+                                { title: "Celular", data: "celular", className: 'dt-body-left' },
+                                {
+                                    title: "Status", data: "status",
+                                    render: function (data) {
+                                        return data == 2 ? "Inativo" : "Ativo";
+                                    }
+                                },
+                                {
+                                    data: null,
+                                    createdCell: function (td, cellData, rowData, row, col) {
+
+                                        if (rowData.status == 2) {
+
+                                            $(td).html(`
+                                              
+                                                        <div class="common-align gap-2 justify-content-start">
+                                                            <div class="d-flex">
+                                                                <div class="text-end icon-state"><label class="switch mb-0"><input id="forncheckbox" type="checkbox"  data-id="${rowData.id_fornecedor}" onclick="getValueForn(this)"><span class="switch-state bg-primary"></span></label> </div>
+                                                            </div>                                                           
+                                                        </div>
+                                                `)
+
+                                        } else {
+
+                                            $(td).html(`
+                                                    
+                                                    <div class="common-align gap-2 justify-content-start">
+                                                        <a href="javascript:void(0)" class="link-editar-forn"   data-id="${rowData.id_fornecedor}"><i class="fa-solid fa-eye" style="font-size:20px;" data-bs-toggle="tooltip" data-bs-placement="top" title="Detalhes" style="font-size:20px;"></i></a>
+                                                        <div class="d-flex">
+                                                            <div class="text-end icon-state">
+                                                                <label class="switch mb-0">
+                                                                    <input id="forncheckbox" type="checkbox"  data-id="${rowData.id_fornecedor}" onclick="getValueForn(this)" checked>
+                                                                    <span class="switch-state bg-primary"></span>
+                                                                </label>
+                                                            </div>
+                                                        </div>
+                                                       
+                                                    </div>
+                                                   
+                                                `)
+                                        }
+
+                                    }
+                                },
+                                // COLUNAS OCULTAS PARA EXPORTAÇÃO
+                                { title: "Fantasia", data: "nome_fantasia", visible: false },
+                                { title: "Tipo Pessoa", data: "tipo_fornecedor", visible: false },
+                                { title: "Documento", data: "cpf", visible: false },
+                                { title: "Inscrição Estadual", data: "inscricao_estadual", visible: false },
+                                { title: "RG", data: "rg", visible: false },
+                                { title: "Órgão Emissor", data: "orgao_emissor", visible: false },
+                                { title: "CEP", data: "cep", visible: false },
+                                { title: "Endereço", data: "endereco", visible: false },
+                                { title: "Número", data: "numero", visible: false },
+                                { title: "Bairro", data: "bairro", visible: false },
+                                { title: "UF", data: "uf", visible: false },
+                                { title: "Cidade", data: "cidade", visible: false },
+                                { title: "Ponto Referência", data: "complemento", visible: false },
+                                { title: "Nome Responsável", data: "informacao_contato", visible: false },
+                                { title: "Telefone", data: "telefone", visible: false },
+                                { title: "E-mail", data: "email", visible: false },
+                                { title: "Celular", data: "celular", visible: false },
+                                { title: "Nome Contato Adicional", data: "nomead", visible: false },
+                                { title: "Telefone Adicional", data: "celularad", visible: false },
+                                { title: "Email Adicional", data: "emailad", visible: false },
+                                { title: "Observação", data: "obs", visible: false }
+                            ],
+                            order: [
+                                [0, "desc"]
+                            ],
+                            scrollY: 500,
+                            scrollCollapse: true,
+                            searchable: true,
+                            pageLength: 30,
+                            responsive: false,
+                            lengthMenu: [10, 15, 20, 25],
+                            details: false,
+                            autoWidth: false,
+                            layout: {
+                                topStart: {
+                                    buttons: [
+                                        {
+                                            extend: "csv",
+                                            className: "btn btn-outline-primary",
+                                            title: 'Relatório Fornecedores',
+                                            exportOptions: {
+                                                columns: ':not(:first-child)'
+                                            }
+                                        },
+                                        {
+                                            extend: "excel",
+                                            className: "btn btn-outline-primary",
+                                            title: 'Relatório Fornecedores',
+                                            exportOptions: {
+                                                columns: ':not(:first-child)'
+                                            }
+                                        }
+                                    ]
+                                }
+                            }
+                        });
+
+
+
+                        $("#fonecedores tbody").on("click", "td.details-control", function () {
+                            var tr = $(this).closest("tr");
+                            var row = ct.row(tr);
+
+                            if (row.child.isShown()) {
+                                row.child.hide();
+                                tr.removeClass("shown");
+                            } else {
+                                row.child(format_forn(row.data())).show();
+                                tr.addClass("shown");
+                            }
+                        });
+                    }
+                });
+
+            });
+        });
+
+
+        /* $("#trash-pill-tab").click(function () {
+             console.log('produtos');
+             $("#retorno_prods").load('produtos_index');
+ 
+         });*/
+
+
+        //aqui é para pegar o evento do link de editar ou delete
+        $(document).on('click', '.link-editar-forn', function () {
+            // alert('abriu');
+            const id_forn = $(this).data('id');
+            const url_edit = routeEditarForncedores.replace('__ID__', id_forn);
+
+            $('#retorno_fornecedores').load(url_edit, function (response, status, xhr) {
+
+                $("#textoTituloView").append('Visualizar Fornecedor');
+                if (status === "error") {
+                    alert("Erro ao carregar a edição: " + xhr.status + " " + xhr.statusText);
+                }
+            });
+        });
+
+    });
+
+});
+
+function getValueForn(element) {
+
+    // alert('entrou status');
+
+    var isChecked = document.getElementById("forncheckbox").checked;
+    var status;
+    var textswal;
+
+    if (isChecked) {
+        status = 1;
+        textswal = "Ativo";
+    } else {
+        status = 2;
+        textswal = "Inativo";
+    }
+
+    const idcustoexcluir = element.getAttribute("data-id");
+    var textswal;
+
+    Swal.fire({
+        title: "você tem Certeza ?",
+        text: "Este Fornecedor ficará " + textswal,
+        icon: "warning",
+        showCancelButton: true,
+        confirmButtonColor: "#16C7F9",
+        cancelButtonColor: "#FC4438",
+        confirmButtonText: "Sim, " + textswal,
+    }).then((result) => {
+        if (result.isConfirmed) {
+
+            $.ajax({
+                type: "GET",
+                data: {
+                    id: idcustoexcluir,
+                    status: status
+                },
+                url: "delete_fornecedores",
+                success: function (data) {
+                    Swal.fire({
+                        title: "Sucesso!",
+                        text: "",
+                        icon: "success",
+                        timer: 1000,
+                        showConfirmButton: false
+                    }).then(() => {
+                        VoltarForn();
+                    });
+                    console.log(data.success);
+                },
+                error: function (error) {
+                    Swal.fire({
+                        title: "Erro!",
+                        text: "Ocorreu um erro ao salvar os dados.",
+                        icon: "error",
+                        showConfirmButton: true
+                    });
+                    console.log(error);
+                }
+            });
+        }
+    });
+
+
+
+}
+
+
+function MaskCepForn(element) {
+    var cep = $('#validationCep').val().replace(/\D/g, '');
+    if (cep.length === 8) {
+        $.getJSON('https://viacep.com.br/ws/' + cep + '/json/', function (data) {
+            if (!data.erro) {
+                $('#validationCep').val(cep.slice(0, 5) + '-' + cep.slice(5));
+                $('#validationEnd').val(data.logradouro);
+                $('#validationBairro').val(data.bairro);
+
+                const valueUF = $('#validationUF option').filter(function () {
+                    return $(this).text().trim().startsWith(data.uf);
+                }).val();
+
+                if (valueUF) {
+                    $('#validationUF').val(valueUF);
+
+                    selecionaUfCid(function () {
+                        const cidSelect = $('#validationCid');
+                        const localidade = data.localidade.trim().toLowerCase();
+
+
+                        cidSelect.find('option').filter(function () {
+                            return $(this).text().trim().toLowerCase() === localidade;
+                        }).prop('selected', true);
+
+
+                        cidSelect.trigger('change');
+                    });
+
+                } else {
+                    console.warn('UF não encontrada:', data.uf);
+                }
+
+                $('#validationNum').focus();
+            } else {
+                msnAlert('CEP não encontrado', 'warning');
+            }
+        });
+    }
+}
+
+function mascararCNPJ(el) {
+
+    let valor = el.value.replace(/\D/g, '');
+    let match = valor.match(/^(\d{0,2})(\d{0,3})(\d{0,3})(\d{0,4})(\d{0,2})$/);
+
+    if (match) {
+        let formatado = match[1];
+        if (match[2]) formatado += '.' + match[2];
+        if (match[3]) formatado += '.' + match[3];
+        if (match[4]) formatado += '/' + match[4];
+        if (match[5]) formatado += '-' + match[5];
+        el.value = formatado;
+    }
+}
+
+
+function mascararCEP(el) {
+    let valor = el.value.replace(/\D/g, '').slice(0, 8);
+    el.value = valor.length > 5
+        ? valor.slice(0, 5) + '-' + valor.slice(5)
+        : valor;
+}
+
+
+function CadFonnecedores() {
+    //alert('teste');
+    $("#retorno_fornecedores").load('fornecedores_cad');
+}
+
+function format_forn(d) {
+    // console.log(d);
+    // d is the original data object for the row
+    return `
+            <table class="table table-inverse table-striped">
+                 <thead>
+                    <tr>                       
+                        <th scope="col">Fantasia</th>
+                        <th scope="col">Tipo Pessoa</th>    
+                        <th scope="col">Documento</th>              
+                        <th scope="col">Contribuinte</th>
+                        <th scope="col">Inscrição Estadual</th>
+                        <th scope="col">Rg</th>
+                        <th scope="col">Orgão Emissor</th>
+                         <th scope="col"></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>${d.nome}</td>
+                        <td>${d.tipo_fornecedor}</td>
+                        <td>${d.cnpj}</td>
+                        <td>${d.indicadorie}</td>
+                        <td>${d.inscricao_estadual}</td>
+                        <td>${d.rg}</td>
+                        <td>${d.orgao_emissor}</td>
+                         <td></td>
+                    </tr>
+                </tbody>    
+                 <thead>
+                    <tr>                       
+                        <th scope="col">Cep</th>
+                        <th scope="col">Endereço</th>    
+                        <th scope="col">Número</th>              
+                        <th scope="col">Bairro</th>
+                        <th scope="col">Uf</th>
+                        <th scope="col">Cidade</th>
+                        <th scope="col">Ponto Referência</th>
+                        <th scope="col">Distrito</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>${d.cep}</td>
+                        <td>${d.endereco}</td>
+                        <td>${d.numero}</td>
+                        <td>${d.bairro}</td>
+                        <td>${d.uf}</td>
+                        <td>${d.cidade}</td>
+                        <td>${d.complemento}</td>
+                        <td>${d.distrito}</td>
+                    </tr>
+                </tbody>  
+                <thead>
+                    <tr>                       
+                        <th scope="col">Nome Responsável</th>
+                        <th scope="col">Telefone</th>    
+                        <th scope="col">E-mail</th>              
+                        <th scope="col">Celular</th>
+                        <th scope="col">Nome Contato Adicional</th>
+                        <th scope="col">E-mail Adicional</th>
+                        <th scope="col">Celular Adicional</th>
+                        <th scope="col">Observação</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>${d.informacao_contato}</td>
+                        <td>${d.telefone}</td>
+                        <td>${d.email}</td>
+                        <td>${d.celular}</td>
+                        <td>${d.nomead}</td>
+                        <td>${d.emailad}</td>
+                        <td>${d.celularad}</td>
+                        <td>${d.obs}</td>
+                    </tr>
+                </tbody>               
+            </table>`;
+
+
+}
+
+function VoltarForn() {
+
+    const routeEditarForncedores = "{{ route('edit_fornecedores', ['id' => '__ID__']) }}";
+    $("#retorno_fornecedores").load('fornecedores_index', function () {
+
+        // Esse código só roda DEPOIS da view ser carregada
+        $.ajax({
+            type: 'GET',
+            url: 'detalhes_fornecedores',
+            dataType: 'json',
+            cache: false,
+            success: function (result) {
+                var newData = $.map(result.fornecedores, function (el) {
+                    return el;
+                });
+
+                var ct = $('#fonecedores').DataTable({
+                    data: newData,
+                    columnDefs: [
+                        {
+                            targets: [0, 1, 2, 3, 4], className: 'dt-body-left'
+
+                        } // Alinha a segunda e terceira coluna à direita
+                    ],
+                    columns: [
+                        { title: "Código", data: "id_fornecedor" },
+                        { title: "Nome", data: "nome" },
+                        { title: "CNPJ", data: "cnpj" },
+                        { title: "Celular", data: "celular" },
+                        {
+                            title: "Status", data: "status",
+                            render: function (data) {
+                                return data == 2 ? "Inativo" : "Ativo";
+                            }
+                        },
+                        {
+                            data: null,
+                            createdCell: function (td, cellData, rowData, row, col) {
+
+                                if (rowData.status == 2) {
+
+                                    $(td).html(`
+                                      
+                                                <div class="common-align gap-2 justify-content-start">
+                                                    <div class="d-flex">
+                                                        <div class="text-end icon-state"><label class="switch mb-0"><input id="forncheckbox" type="checkbox"  data-id="${rowData.id_fornecedor}" onclick="getValueForn(this)"><span class="switch-state bg-primary"></span></label> </div>
+                                                    </div>                                                           
+                                                </div>
+                                        `)
+
+                                } else {
+
+                                    $(td).html(`
+                                            
+                                            <div class="common-align gap-2 justify-content-start">
+                                                <a href="javascript:void(0)" class="link-editar-forn"   data-id="${rowData.id_fornecedor}"><i class="fa-solid fa-eye" style="font-size:20px;" data-bs-toggle="tooltip" data-bs-placement="top" title="Detalhes" style="font-size:20px;"></i></a>
+                                                <div class="d-flex">
+                                                    <div class="text-end icon-state">
+                                                        <label class="switch mb-0">
+                                                            <input id="forncheckbox" type="checkbox"  data-id="${rowData.id_fornecedor}" onclick="getValueForn(this)" checked>
+                                                            <span class="switch-state bg-primary"></span>
+                                                        </label>
+                                                    </div>
+                                                </div>
+                                               
+                                            </div>
+                                           
+                                        `)
+                                }
+
+                            }
+                        },
+                        // COLUNAS OCULTAS PARA EXPORTAÇÃO
+                        { title: "Fantasia", data: "nome_fantasia", visible: false },
+                        { title: "Tipo Pessoa", data: "tipo_fornecedor", visible: false },
+                        { title: "Documento", data: "cpf", visible: false },
+                        { title: "Inscrição Estadual", data: "inscricao_estadual", visible: false },
+                        { title: "RG", data: "rg", visible: false },
+                        { title: "Órgão Emissor", data: "orgao_emissor", visible: false },
+                        { title: "CEP", data: "cep", visible: false },
+                        { title: "Endereço", data: "endereco", visible: false },
+                        { title: "Número", data: "numero", visible: false },
+                        { title: "Bairro", data: "bairro", visible: false },
+                        { title: "UF", data: "uf", visible: false },
+                        { title: "Cidade", data: "cidade", visible: false },
+                        { title: "Ponto Referência", data: "complemento", visible: false },
+                        { title: "Nome Responsável", data: "informacao_contato", visible: false },
+                        { title: "Telefone", data: "telefone", visible: false },
+                        { title: "E-mail", data: "email", visible: false },
+                        { title: "Celular", data: "celular", visible: false },
+                        { title: "Nome Contato Adicional", data: "nomead", visible: false },
+                        { title: "Telefone Adicional", data: "celularad", visible: false },
+                        { title: "Email Adicional", data: "emailad", visible: false },
+                        { title: "Observação", data: "obs", visible: false }
+                    ],
+                   order: [
+                        [0, "desc"]
+                    ],
+                    scrollY: 500,
+                    scrollCollapse: true,
+                    searchable: true,
+                    pageLength: 30,
+                    responsive: false,
+                    lengthMenu: [10, 15, 20, 25],
+                    details: false,
+                    autoWidth: false,
+                    layout: {
+                        topStart: {
+                            buttons: [
+                                {
+                                    extend: "csv",
+                                    className: "btn btn-outline-primary",
+                                    title: 'Relatório Fornecedores',
+                                    exportOptions: {
+                                        columns: ':not(:first-child)'
+                                    }
+                                },
+                                {
+                                    extend: "excel",
+                                    className: "btn btn-outline-primary",
+                                    title: 'Relatório Fornecedores',
+                                    exportOptions: {
+                                        columns: ':not(:first-child)'
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                });
+
+
+
+                $("#fonecedores tbody").on("click", "td.details-control", function () {
+                    var tr = $(this).closest("tr");
+                    var row = ct.row(tr);
+
+                    if (row.child.isShown()) {
+                        row.child.hide();
+                        tr.removeClass("shown");
+                    } else {
+                        row.child(format_forn(row.data())).show();
+                        tr.addClass("shown");
+                    }
+                });
+            }
+        });
+
+    });
+
+}
+
+const handlePhone = (event) => {
+    let input = event.target
+    input.value = phoneMask(input.value)
+}
+
+const phoneMask = (value) => {
+    if (!value) return ""
+    value = value.replace(/\D/g, '')
+    value = value.replace(/(\d{2})(\d)/, "($1) $2")
+    value = value.replace(/(\d)(\d{4})$/, "$1-$2")
+    return value
+}
+
+function validacaoEmail(field) {
+
+    //console.log(field);
+    usuario = field.value.substring(0, field.value.indexOf("@"));
+    dominio = field.value.substring(field.value.indexOf("@") + 1, field.value.length);
+
+    if ((usuario.length >= 1) &&
+        (dominio.length >= 3) &&
+        (usuario.search("@") == -1) &&
+        (dominio.search("@") == -1) &&
+        (usuario.search(" ") == -1) &&
+        (dominio.search(" ") == -1) &&
+        (dominio.search(".") != -1) &&
+        (dominio.indexOf(".") >= 1) &&
+        (dominio.lastIndexOf(".") < dominio.length - 1)) {
+        document.getElementById("msgemail").innerHTML = "E-mail válido";
+        console.log("E-mail valido");
+    } else {
+        document.getElementById("msgemail").innerHTML = "<font color='red'>E-mail inválido </font>";
+        console.log("E-mail invalido");
+    }
+}
+
+function ModuloTp_Pessoa(id) {
+
+    console.log('aqui');
+
+    if (id == '1') {
+
+        $('#validationCPF').val("");
+        $('#div_cpf').show();
+        $('#div_cnpj').hide();
+
+    } else if (id == '2') {
+
+        $('#validationCNPJ').val("");
+        $('#div_cpf').hide();
+        $('#div_cnpj').show();
+
+    } else {
+
+        $('#validationCPF').val("");
+        $('#validationCNPJ').val("");
+        console.log('ultimo esle');
+
+    }
+}
+
+function handleInput(e) {
+    var ss = e.target.selectionStart;
+    var se = e.target.selectionEnd;
+    e.target.value = e.target.value.toUpperCase();
+    e.target.selectionStart = ss;
+    e.target.selectionEnd = se;
+}
+
+function cad_fornecedores(element) {
+
+    // Captura os valores dos campos   
+    var validationNome = $("#validationNome").val();
+    var validationFantasia = $("#validationFantasia").val();
+    var validationTipo_pessoa = $("#validationTipo_pessoa").val();
+    var validationCPF = $("#validationCPF").val();
+    var validationCNPJ = $("#validationCNPJ").val();
+    var validationContribuinte = $("#validationContribuinte").val();
+    var validationIE = $("#validationIE").val();
+    var validationRG = $("#validationRG").val();
+    var validationOE = $("#validationOE").val();
+    var validationCep = $("#validationCep").val();
+    var validationEnd = $("#validationEnd").val();
+    var validationNum = $("#validationNum").val();
+    var validationBairro = $("#validationBairro").val();
+    var validationUF = $("#validationUF").val();
+    var validationCid = $("#validationCid").val();
+    var validationCompl = $("#validationCompl").val();
+    var validationdistrito = $("#validationdistrito").val();
+    var validationInfoC = $("#validationInfoC").val();
+    var validationTel = $("#validationTel").val();
+    var validationCel = $("#validationCel").val();
+    var validationEmail = $("#validationEmail").val();
+    var validationNomeAd = $("#validationNomeAd").val();
+    var validationEmailAd = $("#validationEmailAd").val();
+    var validationCelAd = $("#validationCelAd").val();
+    var validationObs = $("#validationObs").val();
+    var csrfToken = $('meta[name="csrf-token"]').attr('content');
+
+    // Validação de formulário
+    const form = $('#fornecedores_form');
+    if (!form[0].checkValidity()) {
+        form.addClass('was-validated');
+        return;
+    }
+
+    Swal.fire({
+        title: "Tem certeza?",
+        icon: "warning",
+        showCancelButton: true,
+        confirmButtonText: "Salvar!",
+    }).then((result) => {
+        if (result.isConfirmed) {
+
+            var formData = new FormData();
+
+            // Adiciona todos os campos           
+            formData.append('validationNome', validationNome);
+            formData.append('validationFantasia', validationFantasia);
+            formData.append('validationTipo_pessoa', validationTipo_pessoa);
+            formData.append('validationCPF', validationCPF);
+            formData.append('validationCNPJ', validationCNPJ);
+            formData.append('validationContribuinte', validationContribuinte);
+            formData.append('validationIE', validationIE);
+            formData.append('validationRG', validationRG);
+            formData.append('validationOE', validationOE);
+            formData.append('validationCep', validationCep);
+            formData.append('validationEnd', validationEnd);
+            formData.append('validationNum', validationNum);
+            formData.append('validationBairro', validationBairro);
+            formData.append('validationUF', validationUF);
+            formData.append('validationCid', validationCid);
+            formData.append('validationCompl', validationCompl);
+            formData.append('validationdistrito', validationdistrito);
+            formData.append('validationInfoC', validationInfoC);
+            formData.append('validationTel', validationTel);
+            formData.append('validationCel', validationCel);
+            formData.append('validationEmail', validationEmail);
+            formData.append('validationNomeAd', validationNomeAd);
+            formData.append('validationEmailAd', validationEmailAd);
+            formData.append('validationCelAd', validationCelAd);
+            formData.append('validationObs', validationObs);
+
+            // Adiciona imagem manualmente
+            /*var contrato_pdv = $('#contrato_pdv')[0].files[0];
+            if (contrato_pdv) {
+                formData.append('contrato_pdv', contrato_pdv);
+            }*/
+
+
+            $.ajax({
+                type: "POST",
+                url: "create_fornecedores",
+                headers: {
+                    'X-CSRF-TOKEN': csrfToken
+                },
+                data: formData,
+                processData: false,
+                contentType: false,
+                success: function (data) {
+                    Swal.fire({
+                        title: "Sucesso!",
+                        text: "fornecedor Inserido com sucesso!",
+                        icon: "success",
+                        timer: 1000,
+                        showConfirmButton: false
+                    }).then(() => {
+                        VoltarForn();
+                    });
+                },
+                error: function (error) {
+                    Swal.fire({
+                        title: "Erro!",
+                        text: "Ocorreu um erro ao salvar os dados.",
+                        icon: "error",
+                        showConfirmButton: true
+                    });
+                }
+            });
+        }
+    });
+}
+
+function EditForn(element) {
+
+    //alert("edit");
+
+    // Captura os valores dos campos
+    var id = $("#id").val();
+    var id_end = $("#id_end").val();
+    var id_cont_forn = $("#id_cont_forn").val();
+    var id_cont_ad_forn = $("#id_cont_ad_forn").val();
+    var validationNome = $("#validationNome").val();
+    var validationFantasia = $("#validationFantasia").val();
+    var validationTipo_pessoa = $("#validationTipo_pessoa").val();
+    var validationCPF = $("#validationCPF").val();
+    var validationCNPJ = $("#validationCNPJ").val();
+    var validationContribuinte = $("#validationContribuinte").val();
+    var validationIE = $("#validationIE").val();
+    var validationRG = $("#validationRG").val();
+    var validationOE = $("#validationOE").val();
+    var validationCep = $("#validationCep").val();
+    var validationEnd = $("#validationEnd").val();
+    var validationNum = $("#validationNum").val();
+    var validationBairro = $("#validationBairro").val();
+    var validationUF = $("#validationUF").val();
+    var validationCid = $("#validationCid").val();
+    var validationCompl = $("#validationCompl").val();
+    var validationdistrito = $("#validationdistrito").val();
+    var validationInfoC = $("#validationInfoC").val();
+    var validationTel = $("#validationTel").val();
+    var validationCel = $("#validationCel").val();
+    var validationEmail = $("#validationEmail").val();
+    var validationNomeAd = $("#validationNomeAd").val();
+    var validationEmailAd = $("#validationEmailAd").val();
+    var validationCelAd = $("#validationCelAd").val();
+    var validationObs = $("#validationObs").val();
+    var csrfToken = $('meta[name="csrf-token"]').attr('content');
+
+    // Validação de formulário
+    const form = $('#formeditfornecedores');
+    if (!form[0].checkValidity()) {
+        form.addClass('was-validated');
+        return;
+    }
+
+    Swal.fire({
+        title: "Tem certeza?",
+        icon: "warning",
+        showCancelButton: true,
+        confirmButtonText: "Salvar!",
+    }).then((result) => {
+        if (result.isConfirmed) {
+
+            var formData = new FormData();
+
+            // Adiciona todos os campos
+            formData.append('id', id);
+            formData.append('id_end', id_end);
+            formData.append('id_cont_forn', id_cont_forn);
+            formData.append('id_cont_ad_forn', id_cont_ad_forn);
+            formData.append('_token', csrfToken);
+            formData.append('validationNome', validationNome);
+            formData.append('validationFantasia', validationFantasia);
+            formData.append('validationTipo_pessoa', validationTipo_pessoa);
+            formData.append('validationCPF', validationCPF);
+            formData.append('validationCNPJ', validationCNPJ);
+            formData.append('validationContribuinte', validationContribuinte);
+            formData.append('validationIE', validationIE);
+            formData.append('validationRG', validationRG);
+            formData.append('validationOE', validationOE);
+            formData.append('validationCep', validationCep);
+            formData.append('validationEnd', validationEnd);
+            formData.append('validationNum', validationNum);
+            formData.append('validationBairro', validationBairro);
+            formData.append('validationUF', validationUF);
+            formData.append('validationCid', validationCid);
+            formData.append('validationCompl', validationCompl);
+            formData.append('validationdistrito', validationdistrito);
+            formData.append('validationInfoC', validationInfoC);
+            formData.append('validationTel', validationTel);
+            formData.append('validationCel', validationCel);
+            formData.append('validationEmail', validationEmail);
+            formData.append('validationNomeAd', validationNomeAd);
+            formData.append('validationEmailAd', validationEmailAd);
+            formData.append('validationCelAd', validationCelAd);
+            formData.append('validationObs', validationObs);
+
+            $.ajax({
+                type: "POST",
+                url: "update_fornecedores",
+                headers: {
+                    'X-CSRF-TOKEN': csrfToken
+                },
+                data: formData,
+                processData: false,
+                contentType: false,
+                success: function (data) {
+                    Swal.fire({
+                        title: "Sucesso!",
+                        text: "Fornecedor atualizado com sucesso!",
+                        icon: "success",
+                        timer: 1000,
+                        showConfirmButton: false
+                    }).then(() => {
+                        VoltarForn();
+                    });
+                },
+                error: function (error) {
+                    Swal.fire({
+                        title: "Erro!",
+                        text: "Ocorreu um erro ao salvar os dados.",
+                        icon: "error",
+                        showConfirmButton: true
+                    });
+                }
+            });
+        }
+
+    });
+}
+
+function AcessarEditForn(element) {
+
+    // alert("readonly");
+
+    $("#validationNome").prop('readonly', false);
+    $("#validationFantasia").prop('readonly', false);
+    $("#validationTipo_pessoa").prop('disabled', false);
+    $("#validationCPF").prop('readonly', false);
+    $("#validationCNPJ").prop('readonly', false);
+    $("#validationContribuinte").prop('disabled', false);
+    $("#validationIE").prop('readonly', false);
+    $("#validationRG").prop('readonly', false);
+    $("#validationOE").prop('readonly', false);
+    $("#validationCep").prop('readonly', false);
+    $("#validationEnd").prop('readonly', false);
+    $("#validationNum").prop('readonly', false);
+    $("#validationBairro").prop('readonly', false);
+    $("#validationUF").prop('disabled', false);
+    $("#validationCid").prop('disabled', false);
+    $("#validationCompl").prop('readonly', false);
+    $("#validationdistrito").prop('readonly', false);
+    $("#validationInfoC").prop('readonly', false);
+    $("#validationTel").prop('readonly', false);
+    $("#validationCel").prop('readonly', false);
+    $("#validationEmail").prop('readonly', false);
+    $("#validationNomeAd").prop('readonly', false);
+    $("#validationEmailAd").prop('readonly', false);
+    $("#validationCelAd").prop('readonly', false);
+    $("#validationObs").prop('readonly', false);
+
+    $("#textoTituloView").remove();
+    $("#textoTituloEdit").append('Editar Fornecedor');
+
+    document.getElementById('btn_alterar').style.display = 'none';
+}
+
+
+
+
+function selecionaUfCid(callback) {
+    var uf = $("#validationUF").val();
+    var cidade = $("#validationCid").val();
+
+    $.ajax({
+        url: "pegar_uf_cidade",
+        type: "GET",
+        dataType: 'json',
+        data: {
+            uf: uf,
+            cidade: cidade
+        },
+        success: function (data) {
+            if (data != null) {
+                var resultcid = data.resultcid;
+                var selectbox = $('#validationCid');
+                selectbox.find('option').remove();
+                $.each(resultcid, function (i, d) {
+                    $('<option>').val(d.cod_cidades).text(d.nome).appendTo(selectbox);
+                });
+            }
+
+            if (typeof callback === 'function') {
+                callback(); // Executa o callback após carregar cidades
+            }
+
+        },
+        error: function () {
+            alert("Erro ao buscar cidades.");
+        }
+    });
+}
+
+

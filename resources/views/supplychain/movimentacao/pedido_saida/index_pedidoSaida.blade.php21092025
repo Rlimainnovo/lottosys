@@ -1,0 +1,920 @@
+<div class="col-sm-12">
+    <div class="container-fluid product-report-wrapper">
+        <div class="row">
+            <div class="col-12">
+                <div class="card p-3">
+                    <div class="common-space project-tabs">
+                        <ul class="nav nav-tabs border-tab" id="top-tab" role="tablist">
+                            <li class="nav-item"><a class="nav-link active" id="top-home-tab" data-id='0'
+                                    data-bs-toggle="tab" href="#" role="tab" aria-controls="top-home"
+                                    aria-selected="true"><i class="fa-solid fa-bullseye"></i>Todos</a></li>
+                            <li class="nav-item"><a class="nav-link" id="progress-top-tab" data-id='1'
+                                    data-bs-toggle="tab" href="#" role="tab" aria-controls="top-progress"
+                                    aria-selected="false"><i class="fa-solid fa-warehouse"></i>Em Aberto</a></li>
+                            <li class="nav-item"><a class="nav-link" id="completed-top-tab" data-id='2'
+                                    data-bs-toggle="tab" href="#" role="tab" aria-controls="top-completed"
+                                    aria-selected="false"><i class="fa-solid fa-clipboard-check"></i>Aprovados</a></li>
+                            <li class="nav-item"><a class="nav-link" id="producao-top-tab" data-id='3'
+                                    data-bs-toggle="tab" href="#" role="tab" aria-controls="top-producao"
+                                    aria-selected="false"><i class="fa-solid fa-industry"></i>Produção</a></li>
+                            <li class="nav-item"><a class="nav-link" id="produtos-top-tab" data-id='4'
+                                    data-bs-toggle="tab" href="#" role="tab" aria-controls="top-produtos"
+                                    aria-selected="false"><i class="fa-solid fa-box-open"></i>Produtos
+                                    Acabados</a></li>
+                            <li class="nav-item"><a class="nav-link" id="faturado-top-tab" data-id='5'
+                                    data-bs-toggle="tab" href="#" role="tab" aria-controls="top-faturado"
+                                    aria-selected="false"><i class="fa-regular fa-file-lines"></i>Faturados</a></li>
+                            <li class="nav-item"><a class="nav-link" id="logistica-top-tab" data-id='6'
+                                    data-bs-toggle="tab" href="#" role="tab" aria-controls="top-logistica"
+                                    aria-selected="false"><i class="fa-regular fa-solid fa-truck"></i>Logística</a></li>
+                            <li class="nav-item"><a class="nav-link" id="entregue-top-tab" data-id='7'
+                                    data-bs-toggle="tab" href="#" role="tab" aria-controls="top-entregue"
+                                    aria-selected="false"><i class="fa-solid fa-box-circle-check"></i>Entregue</a></li>
+                            <li class="nav-item"><a class="nav-link" id="cancel-top-tab" data-id='8'
+                                    data-bs-toggle="tab" href="#" role="tab" aria-controls="top-cancel"
+                                    aria-selected="false"><i class="fa-solid fa-ban"></i>Cancelado</a></li>
+                        </ul><a class="btn btn-primary f-w-500" id="btn_grupo_bens"
+                            onclick="CadPedidosSaida();">Incluir Pedido Saída</a>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-12">
+                <div class="card">
+                    <div class="card-body projects-wrapper">
+                        <div class="tab-pane fade show active" id="top-home" role="tabpanel"
+                            aria-labelledby="top-home-tab">
+                            <table class="table" id="pedidoSaida">
+                                <thead>
+                                    <tr>
+                                        <th style="text-align: left;"><span class="c-o-light f-w-600">Pedido</span>
+                                        </th>
+                                        <th style="text-align: left;"><span class="c-o-light f-w-600">SKU</span></th>
+                                        <th style="text-align: left;"><span class="c-o-light f-w-600">Descrição</span>
+                                        </th>
+                                        <th style="text-align: left;"><span
+                                                class="c-o-light f-w-600">Solicitante</span></th>
+                                        <th style="text-align: left;"><span class="c-o-light f-w-600">C.C
+                                                Agrupado</span></th>
+                                        <th style="text-align: left;"><span class="c-o-light f-w-600">Valor
+                                                Unidade</span></th>
+                                        <th style="text-align: left;"><span class="c-o-light f-w-600">Qtd</span></th>
+                                        <th style="text-align: left;"><span class="c-o-light f-w-600">Valor Total
+                                                Produtos</span></th>
+                                        <th style="text-align: left;"><span class="c-o-light f-w-600">NCM</span></th>
+                                        <th style="text-align: left;"><span class="c-o-light f-w-600">Total
+                                                Tributos</span></th>
+                                        <th style="text-align: left;"><span class="c-o-light f-w-600">Total
+                                                Pedido</span></th>
+                                        <th style="text-align: left;"><span class="c-o-light f-w-600">Status</span>
+                                        </th>
+                                        <th style="text-align: left;"><span class="c-o-light f-w-600">Ações</span>
+                                        </th>
+                                    </tr>
+                                </thead>
+                                <tbody class="main-task-wrapper"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="modalVerificaEstoque" tabindex="-1" aria-labelledby="modalVerificaEstoqueLabel"
+    aria-hidden="true">
+    <div class="modal-dialog modal-xl">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="modalVerificaEstoqueLabel">Verificação de Estoque</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+            </div>
+            <div class="modal-body">
+                <div id="conteudoModalEstoque"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="modalChecklistProducao" tabindex="-1" aria-labelledby="modalChecklistProducaoLabel"
+    aria-hidden="true">
+
+    <div class="modal-dialog modal-xl">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Checklist de Produção</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" id="inputPedidoIdChecklist">
+                <div id="conteudoChecklistProducao"></div>
+            </div>
+            <div class="modal-footer">
+                <button id="salvarChecklistProducao" type="button" class="btn btn-primary"
+                    onclick="salvarChecklist()">
+                    💾 Salvar Checklist de Produção
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+    .badge-status {
+        padding: 4px 10px;
+        border-radius: 6px;
+        font-weight: bold;
+        font-size: 13px;
+        display: inline-block;
+        text-align: center;
+    }
+
+    .status-aberto {
+        background-color: #f8f9fa;
+        color: #6c757d;
+    }
+
+    .status-aprovado {
+        background-color: #e6f9ec;
+        color: #28a745;
+    }
+
+    .status-producao {
+        background-color: #fff8e6;
+        color: #ff9800;
+    }
+
+    .status-finalizado {
+        background-color: #e6f0ff;
+        color: #007bff;
+    }
+
+    .status-faturado {
+        background-color: #e0f7fa;
+        color: #17a2b8;
+    }
+
+    .status-logistica {
+        background-color: #f3e5f5;
+        color: #9c27b0;
+    }
+
+    .status-entregue {
+        background-color: #e8f5e9;
+        color: #4caf50;
+    }
+
+    .status-cancelado {
+        background-color: #ffecec;
+        color: #e53935;
+    }
+
+    .status-desconhecido {
+        background-color: #f1f1f1;
+        color: #999;
+    }
+</style>
+
+<script>
+    $(document).ready(function() {
+
+        $('a[data-bs-toggle="tab"]').on('shown.bs.tab', function(e) {
+
+            // Verifica se já existe o DataTable
+            if ($.fn.DataTable.isDataTable('#pedidoSaida')) {
+                var table = $('#pedidoSaida').DataTable();
+                table.clear().destroy();
+            }
+
+            const $tab = $(e.target);
+            const dataId = $tab.data('id');
+
+            // alert("ID da aba clicada: " + dataId);
+
+            //if (dataId !== 0) {
+
+            $.ajax({
+
+                type: 'GET',
+                url: 'detalhes_pedidosaida',
+                data: {
+                    dataId: dataId
+                },
+                success: function(result) {
+
+                    var newData = $.map(result.pedidos_saida, function(el) {
+                        return el;
+                    });
+
+                    console.log('Dados recebidos:', newData);
+
+                    var groupColumn = 0;
+
+                    var table = $('#pedidoSaida').DataTable({
+                        data: newData,
+                        columns: [{
+                                data: "ped_id_saida"
+                            }, // 0
+                            {
+                                data: "sku"
+                            }, // 1
+                            {
+                                data: "terminal_nome"
+                            }, // 2
+                            {
+                                data: null
+                            }, // 3
+                            {
+                                data: "id_centro_custo"
+                            }, // 4
+                            {
+                                data: "valor_unidade"
+                            }, // 5
+                            {
+                                data: "quantidade_do_pedido"
+                            }, // 6
+                            {
+                                data: "valor_total_produtos"
+                            }, // 7
+                            {
+                                data: "ncm"
+                            }, // 8
+                            {
+                                data: "total_tributos"
+                            }, // 9
+                            {
+                                data: "total_pedido"
+                            }, // 10
+                            {
+                                data: "ped_status",
+                                render: function(data) {
+                                    switch (parseInt(data)) {
+                                        case 1:
+                                            return '<span class="badge-status status-aberto">Em Aberto</span>';
+                                        case 2:
+                                            return '<span class="badge-status status-aprovado">Aprovado</span>';
+                                        case 3:
+                                            return '<span class="badge-status status-producao">Produção</span>';
+                                        case 4:
+                                            return '<span class="badge-status status-finalizado">Produtos Acabados</span>';
+                                        case 5:
+                                            return '<span class="badge-status status-faturado">Faturado</span>';
+                                        case 6:
+                                            return '<span class="badge-status status-logistica">Logística</span>';
+                                        case 7:
+                                            return '<span class="badge-status status-entregue">Entregue</span>';
+                                        case 8:
+                                            return '<span class="badge-status status-cancelado">Cancelado</span>';
+                                        default:
+                                            return '<span class="badge-status status-desconhecido">Desconhecido</span>';
+                                    }
+                                }
+                            }, // 11
+                            {
+                                data: null,
+                                createdCell: function(td, cellData, rowData,
+                                    row, col) {
+                                    let acoes = `
+                                            <div class="common-align gap-2 justify-content-start">
+                                                <a href="javascript:void(0)"
+                                                    class="link-editar-pedido"
+                                                    data-id="${rowData.ped_id_saida}">
+                                                    <i class="fa-solid fa-eye"
+                                                        data-bs-toggle="tooltip"
+                                                        data-bs-placement="top"
+                                                        title="Visualizar/Editar"
+                                                        style="font-size:20px;" onclick="abrirVisuPedido(${rowData.ped_id_saida})"></i>
+                                                </a>
+                                        `;
+
+                                    if (rowData.ped_status == '1') {
+                                        // Status 1: Em Aberto — ícone de Verificar Estoque
+                                        acoes += `
+                                            <a href="javascript:void(0)"
+                                                class="link-verificar-estoque"
+                                                data-id="${rowData.ped_id_saida}"
+                                                onclick="verificarEstoquePedido(${rowData.ped_id_saida})">
+                                                <i class="fa-solid fa-warehouse"
+                                                    data-bs-toggle="tooltip"
+                                                    data-bs-placement="top"
+                                                    title="Verificar Estoque"
+                                                    style="font-size:20px; color: #0d6efd;"></i>
+                                            </a>
+                                        `;
+                                    } else if (rowData.ped_status ==
+                                        '2') {
+                                        // Status 2: Aprovado — Enviar para Produção
+                                        acoes += `
+                                            <a href="javascript:void(0)"
+                                                class="link-checklist-producao"
+                                                data-id="${rowData.ped_id_saida}">
+                                                <i class="fa-solid fa-clipboard-check"
+                                                    data-bs-toggle="tooltip"
+                                                    data-bs-placement="top"
+                                                    title="Enviar para Produção"
+                                                    style="font-size:20px; color: green;"
+                                                    onclick="abrirChecklistProducao(${rowData.ped_id_saida})"></i>
+                                            </a>
+                                        `;
+                                    } else if (rowData.ped_status ==
+                                        '3') {
+                                        // Status 3: Produção — ícone indústria
+                                        acoes += `
+                                           <a href="javascript:void(0)"
+                                                class="link-checklist-producao"
+                                                data-id="${rowData.ped_id_saida}">
+                                            <i class="fa-solid fa-industry"
+                                                data-bs-toggle="tooltip"
+                                                data-bs-placement="top"
+                                                title="Produção em Andamento"
+                                                style="font-size:20px; color: #fd7e14;" onclick="abrirChecklistProducao(${rowData.ped_id_saida})"></i>
+                                        `;
+                                    } else if (rowData.ped_status ==
+                                        '4') {
+
+                                        acoes += `
+                                           <a href="javascript:void(0)"
+                                                class="link-checklist-producao"
+                                                data-id="${rowData.ped_id_saida}">
+                                            <i class="fa-solid fa-box-open"
+                                                    data-bs-toggle="tooltip"
+                                                    data-bs-placement="top"
+                                                    title="Produtos Acabados"
+                                                    style="font-size:20px; color: #6610f2;" onclick="abrirChecklistProducao(${rowData.ped_id_saida})"></i>
+                                        `;
+
+                                        // Ícone adicional para status = 6 (Logística)
+                                    } else if (rowData.ped_status ==
+                                        '5') {
+                                        acoes += `
+                                            <a href="javascript:void(0)"
+                                                class="link-documento-logistica"
+                                                data-id="${rowData.ped_id_saida}">
+                                                <i class="fa-regular fa-file-lines"
+                                                    data-bs-toggle="tooltip"
+                                                    data-bs-placement="top"
+                                                    title="Ordem de Serviço"
+                                                    style="font-size:20px; color: #0d6efd;" onclick="abrirOrdemPedido(${rowData.ped_id_saida})"></i>
+                                            </a>
+                                        `;
+                                    } else if (rowData.ped_status ==
+                                        '6') {
+                                        acoes += `
+                                            <a href="javascript:void(0)"
+                                                class="link-logistica"
+                                                data-id="${rowData.ped_id_saida}">
+                                                <i class="fa-solid fa-truck"
+                                                    data-bs-toggle="tooltip"
+                                                    data-bs-placement="top"
+                                                    title="Logística"
+                                                    style="font-size:20px; color: #9c27b0;"></i>
+                                            </a>
+                                        `;
+                                    }
+
+                                    acoes += `</div>`;
+                                    $(td).html(acoes);
+                                }
+                            }
+                        ],
+                        scrollCollapse: true,
+                        searchable: true,
+                        pageLength: 30,
+                        responsive: false,
+                        lengthMenu: [10, 15, 20, 25],
+                        details: false,
+                        autoWidth: false,
+                        order: [
+                            [groupColumn, "asc"]
+                        ],
+                        columnDefs: [{
+                            visible: false,
+                            targets: groupColumn
+                        }],
+                        drawCallback: function(settings) {
+                            var api = this.api();
+                            var rows = api.rows({
+                                page: 'current'
+                            }).nodes();
+                            var last = null;
+
+                            api.column(groupColumn, {
+                                page: 'current'
+                            }).data().each(function(pedido, i) {
+                                if (last !== pedido) {
+                                    $(rows).eq(i).before(
+                                        `<tr class="group bg-light">
+                                            <td colspan="13"><strong>Pedido #${pedido}</strong></td>
+                                        </tr>`
+                                    );
+                                    last = pedido;
+                                }
+                            });
+                        }
+                    });
+
+                    // Clique na linha de agrupamento para inverter a ordenação
+                    $("#pedidoSaida tbody").on("click", "tr.group", function() {
+                        var currentOrder = table.order()[0];
+                        if (currentOrder[0] === groupColumn && currentOrder[
+                                1] ===
+                            'asc') {
+                            table.order([groupColumn, 'desc']).draw();
+                        } else {
+                            table.order([groupColumn, 'asc']).draw();
+                        }
+                    });
+                },
+                error: function() {
+                    alert('Erro ao carregar os dados!');
+                }
+            });
+
+            // }
+        });
+
+        // Dispara aba ativa ao carregar a página
+        $('a[data-bs-toggle="tab"].active').trigger('shown.bs.tab');
+    });
+
+
+    function verificarEstoquePedido(pedidoId) {
+        $.ajax({
+            url: `verificar-estoque-pedido/${pedidoId}`,
+            type: 'GET',
+            dataType: 'json',
+            success: function(dados) {
+                const fmt = new Intl.NumberFormat('pt-BR', {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2
+                });
+
+                // Agrupa por terminal
+                const agrupado = {};
+                dados.forEach(item => {
+                    const key = item.terminal_nome || `Terminal ${item.terminal_id}`;
+                    if (!agrupado[key]) {
+                        agrupado[key] = {
+                            terminal_id: item.terminal_id,
+                            terminal_sku: item.terminal_sku ?? '',
+                            componentes: []
+                        };
+                    }
+                    agrupado[key].componentes.push(item);
+                });
+
+                // Flags por terminal (AGORA: só usa terminal_reservado vindo do backend)
+                const terminais = Object.keys(agrupado).map(nome => {
+                    const grupo = agrupado[nome];
+                    const comps = grupo.componentes;
+
+                    // Se backend não enviar o campo, trata como não reservado (0)
+                    const reservadoTerminal = comps.some(c => Number(c.terminal_reservado || 0) ===
+                        1);
+
+                    // Pronto para aprovar se NÃO estiver reservado e TODOS comps = OK
+                    const allOk = !reservadoTerminal && comps.every(c => c.status_estoque === 'OK');
+
+                    return {
+                        nome,
+                        ...grupo,
+                        reservadoTerminal,
+                        allOk
+                    };
+                });
+
+                // "Aprovar tudo": somente quando todos os terminais estão OK (ninguém reservado)
+                const todosTerminaisOK = terminais.length > 0 && terminais.every(t => t.allOk);
+
+                // Monta abas
+                let navTabs = `<ul class="nav nav-tabs" id="tabTerminal" role="tablist">`;
+                let tabContent = `<div class="tab-content" id="tabContentTerminal">`;
+
+                terminais.forEach((t, idx) => {
+                    const tabId = `tab-${t.terminal_id || idx}`;
+
+                    navTabs += `
+          <li class="nav-item" role="presentation">
+            <button class="nav-link ${idx === 0 ? 'active' : ''}" id="${tabId}-tab"
+                data-bs-toggle="tab" data-bs-target="#${tabId}" type="button"
+                role="tab" aria-controls="${tabId}" aria-selected="${idx === 0}">
+              ${t.nome}${t.terminal_sku ? ` <small class="text-muted">(SKU ${t.terminal_sku})</small>` : ''}
+            </button>
+          </li>
+        `;
+
+                    // Ordena: Falta → OK (linha de status será alterada para 'Reservado' se o terminal estiver reservado)
+                    const comps = [...t.componentes].sort((a, b) => {
+                        const w = s => (s === 'Falta' ? 0 : 1);
+                        const dw = w(a.status_estoque) - w(b.status_estoque);
+                        return dw || a.nome_componente.localeCompare(b.nome_componente);
+                    });
+
+                    const faltando = t.reservadoTerminal ? 0 : comps.filter(c => c
+                        .status_estoque === 'Falta').length;
+                    const total = comps.length;
+
+                    let conteudo = `
+          <div class="d-flex align-items-center gap-3 mt-3">
+            <h5 class="mb-0">Terminal: <strong>${t.nome}</strong></h5>
+            ${
+              t.reservadoTerminal
+                ? `<span class="badge bg-warning text-dark">Reservado</span>`
+                : (faltando
+                    ? `<span class="badge bg-danger">${faltando} componente(s) insuficiente(s)</span>`
+                    : `<span class="badge bg-success">Todos OK</span>`
+                  )
+            }
+            <span class="badge bg-secondary">${total} componente(s)</span>
+          </div>
+
+          <div class="table-responsive mt-3">
+            <table class="table table-bordered table-sm align-middle">
+              <thead class="table-light">
+                <tr>
+                  <th style="min-width:220px;">Componente</th>
+                  <th class="text-end" style="width:120px;">Necessário</th>
+                  <th class="text-end" style="width:140px;">Estoque (disp.)</th>
+                  <th class="text-center" style="width:120px;">Status</th>
+                </tr>
+              </thead>
+              <tbody>
+        `;
+
+                    comps.forEach(comp => {
+                        // Se o TERMINAL está reservado, todas as linhas exibem "Reservado"
+                        const linhaStatus = t.reservadoTerminal ?
+                            'Reservado' :
+                            (comp.status_estoque === 'OK' ? 'OK' : 'Falta');
+
+                        // Cores: Reservado = amarelo/laranja; OK = verde; Falta = vermelho
+                        let badgeClass;
+                        if (linhaStatus === 'Reservado') badgeClass =
+                            'bg-warning text-dark';
+                        else if (linhaStatus === 'OK') badgeClass = 'bg-success';
+                        else badgeClass = 'bg-danger';
+
+                        const estoqueDisp = Number(comp.saldo_disponivel ?? comp
+                            .qtd_estoque ?? 0);
+
+                        conteudo += `
+            <tr>
+              <td>${comp.nome_componente}</td>
+              <td class="text-end">${fmt.format(Number(comp.qtd_necessaria || 0))}</td>
+              <td class="text-end">${fmt.format(estoqueDisp)}</td>
+              <td class="text-center">
+                <span class="badge ${badgeClass}" style="min-width:96px;">${linhaStatus}</span>
+              </td>
+            </tr>
+          `;
+                    });
+
+                    conteudo += `
+              </tbody>
+            </table>
+          </div>
+        `;
+
+                    // Botão por terminal → só quando está tudo OK e NÃO está reservado, e não é caso "todos OK"
+                    if (!todosTerminaisOK && t.allOk && !t.reservadoTerminal) {
+                        conteudo += `
+            <div class="d-flex justify-content-end mt-2">
+              <button class="btn btn-success" id="aprovar_parcial_${t.terminal_id || idx}"
+                      onclick="aprovarPedido(${pedidoId}, ${t.terminal_id}, this)">
+                ✅ Aprovar Pedido e Reservar Componentes (este terminal)
+              </button>
+            </div>
+          `;
+                    }
+
+                    tabContent += `
+          <div class="tab-pane fade ${idx === 0 ? 'show active' : ''}" id="${tabId}" role="tabpanel"
+               aria-labelledby="${tabId}-tab">
+            ${conteudo}
+          </div>
+        `;
+                });
+
+                navTabs += `</ul>`;
+                tabContent += `</div>`;
+
+                // Rodapé: "Aprovar tudo" apenas quando todos os terminais estão OK (ninguém reservado)
+                let footer = '';
+                if (todosTerminaisOK) {
+                    footer = `
+          <div class="d-flex justify-content-end mt-3">
+            <button id="aprovar_tudo" class="btn btn-primary" onclick="aprovarPedido(${pedidoId}, null, this)">
+              ✅ Aprovar Pedido e Reservar Componentes (tudo)
+            </button>
+          </div>
+        `;
+                }
+
+                $('#conteudoModalEstoque').html(navTabs + tabContent + footer);
+                $('#modalVerificaEstoque').modal('show');
+            },
+            error: function(xhr) {
+                alert("Erro na verificação de estoque.");
+                console.error(xhr.responseText);
+            }
+        });
+    }
+
+    function aprovarPedido(pedidoId, terminalId = null, btnEl = null) {
+        if (!confirm("Deseja aprovar e reservar os componentes" + (terminalId ? " deste terminal?" :
+                " de todo o pedido?"))) return;
+
+        const $btn = btnEl ? $(btnEl) : null;
+        const originalHtml = $btn ? $btn.html() : null;
+
+        if ($btn) {
+            $btn.prop('disabled', true).html(
+                `<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>Processando...`
+            );
+        }
+
+        $.ajax({
+            url: `aprovar-pedido/${pedidoId}`,
+            method: 'POST',
+            data: terminalId ? {
+                terminal_id: terminalId
+            } : {},
+            headers: {
+                'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content')
+            },
+            success: function(resp) {
+                if (!resp || resp.success !== true) {
+                    alert(resp && resp.message ? resp.message : "Falha ao aprovar.");
+                    return;
+                }
+
+                // Se o pedido ficou 100% reservado (status=2), fechar modal e voltar ao DataTable
+                if (resp.pedido_aprovado === true) {
+                    // fecha a modal
+                    $('#modalVerificaEstoque').modal('hide');
+
+                    // tenta recarregar DataTable (mantendo paginação); se não existir, recarrega a página
+                    const $tabela = $(
+                        '#tabelaPedidos'); // <-- ajuste o seletor da sua tabela principal, se necessário
+                    if ($.fn.dataTable && $tabela.length && $.fn.dataTable.isDataTable($tabela)) {
+                        $tabela.DataTable().ajax.reload(null, false);
+                    } else {
+                        VoltarPedidoSaida();
+                    }
+                } else {
+                    // parcial ainda: só refaz a verificação para atualizar a aba
+                    verificarEstoquePedido(pedidoId);
+                }
+            },
+            error: function(xhr) {
+                alert("Erro ao aprovar.");
+                console.error(xhr.responseText || xhr);
+            },
+            complete: function() {
+                if ($btn) {
+                    $btn.prop('disabled', false).html(originalHtml);
+                }
+            }
+        });
+    }
+
+
+
+function abrirChecklistProducao(pedidoId) {
+  window.pedido_id_checklist = pedidoId;
+  $('#inputPedidoIdChecklist').val(pedidoId);
+
+  const $target = $('#conteudoChecklistProducao');
+  $('#salvarChecklistProducao').prop('disabled', true);
+
+  $target.html(`
+    <div class="text-center p-3">
+      <div class="spinner-border" role="status" aria-hidden="true"></div>
+      <div class="mt-2">Carregando checklist do pedido ${pedidoId}…</div>
+    </div>
+  `);
+
+  $.ajax({
+    url: `checklist-producao/${pedidoId}`,
+    type: 'GET',
+    dataType: 'json',
+    success: function (data) {
+
+        console.log(data);
+      if (!data || !data.checklist || Object.keys(data.checklist).length === 0) {
+        $target.html('<div class="alert alert-warning m-0">Checklist vazio ou inválido.</div>');
+        return;
+      }
+
+      const checklistPorTerminal = data.checklist; // agrupado por terminal_nome
+      const status = Number(data.status);
+      const fmt = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+      // mantém suas regras
+      const disableSeparado    = (status === 3 || status === 4);
+      const disableProduzido   = (status === 2 || status === 4);
+      const disableDoubleCheck = (status === 2 || status === 3);
+
+      let navTabs = `<ul class="nav nav-tabs" id="tabChecklist" role="tablist">`;
+      let tabContent = `<div class="tab-content" id="tabChecklistContent">`;
+      let count = 0;
+
+      for (const terminalNome in checklistPorTerminal) {
+        const linhas = checklistPorTerminal[terminalNome] || [];
+        const tabId = `terminal_${count}`;
+        const terminalIdRef = (linhas[0] && Number(linhas[0].terminal_id)) || null;
+
+        // Abas
+        navTabs += `
+          <li class="nav-item" role="presentation">
+            <button class="nav-link ${count === 0 ? 'active' : ''}"
+                    id="${tabId}-tab"
+                    data-bs-toggle="tab"
+                    data-bs-target="#${tabId}"
+                    type="button" role="tab"
+                    aria-controls="${tabId}"
+                    aria-selected="${count === 0}">${terminalNome}</button>
+          </li>
+        `;
+
+        // Conteúdo da aba (mantendo layout + coluna Terminal ID)
+        let htmlTable = `
+          <div class="tab-pane fade ${count === 0 ? 'show active' : ''}"
+               id="${tabId}" role="tabpanel" aria-labelledby="${tabId}-tab"
+               data-terminal-id="${terminalIdRef ?? ''}">
+            <div class="table-responsive">
+              <table class="table table-sm table-striped align-middle mb-0">
+                <thead class="table-light">
+                  <tr>
+                    <th style="width:90px;">Código</th>
+                    <th style="width:110px;">Terminal ID</th>
+                    <th>Material</th>
+                    <th class="text-end" style="width:120px;">Esperado</th>
+                    <th class="text-center" style="width:80px;">Tipo</th>
+                    <th class="text-end" style="width:140px;">Reservado</th>
+                    <th class="text-center" style="width:120px;">Separado</th>
+                    <th class="text-center" style="width:120px;">Produzido</th>
+                    <th class="text-center" style="width:140px;">Double Check</th>
+                  </tr>
+                </thead>
+                <tbody>
+        `;
+
+        linhas.forEach(item => {
+
+            console.log(item);
+          const cod   = Number(item.codigo) || '';
+          const tId   = Number(item.terminal_id) || terminalIdRef || '';
+          const qExp  = fmt.format(Number(item.qtd_esperada || 0));
+          const qCons = fmt.format(Number(item.qtd_consumida || 0));
+          const tipo  = item.tipo ?? 'UN';
+
+          // ⚠️ coerção numérica evita "0" ser truthy
+          const sepVal = Number(item.separado) === 1;
+          const proVal = Number(item.produzido) === 1;
+          const dblVal = Number(item.double_check) === 1;
+
+          console.log(sepVal);
+
+          htmlTable += `
+            <tr data-produto-id="${cod}"
+                data-terminal-id="${tId}"
+                data-sep-orig="${sepVal ? 1 : 0}"
+                data-pro-orig="${proVal ? 1 : 0}"
+                data-dbl-orig="${dblVal ? 1 : 0}">
+              <td class="text-muted">${cod}</td>
+              <td class="text-muted">${tId}</td>
+              <td>${item.material ?? ''}</td>
+              <td class="text-end">${qExp}</td>
+              <td class="text-center">${tipo}</td>
+              <td class="text-end">${qCons}</td>
+              <td class="text-center">
+                <input type="checkbox" class="form-check-input chk-separado"
+                       ${sepVal ? 'checked' : ''} ${disableSeparado ? 'disabled' : ''}>
+              </td>
+              <td class="text-center">
+                <input type="checkbox" class="form-check-input chk-produzido"
+                       ${proVal ? 'checked' : ''} ${disableProduzido ? 'disabled' : ''}>
+              </td>
+              <td class="text-center">
+                <input type="checkbox" class="form-check-input chk-double"
+                       ${dblVal ? 'checked' : ''} ${disableDoubleCheck ? 'disabled' : ''}>
+              </td>
+            </tr>
+          `;
+        });
+
+        htmlTable += `
+                </tbody>
+              </table>
+            </div>
+          </div>
+        `;
+
+        tabContent += htmlTable;
+        count++;
+      }
+
+      navTabs += `</ul>`;
+      tabContent += `</div>`;
+
+      $target.html(navTabs + tabContent);
+      $('#salvarChecklistProducao').prop('disabled', false);
+      $('#modalChecklistProducao').modal('show');
+
+      // marca linha como "suja" quando qualquer checkbox muda (útil p/ update parcial)
+      $(document)
+        .off('change.checklist', '.chk-separado, .chk-produzido, .chk-double')
+        .on('change.checklist', '.chk-separado, .chk-produzido, .chk-double', function () {
+          $(this).closest('tr').attr('data-dirty', '1');
+        });
+    },
+    error: function () {
+      $target.html('<div class="alert alert-danger m-0">Erro ao carregar checklist.</div>');
+    }
+  });
+}
+
+
+
+
+
+
+
+    function salvarChecklist() {
+        const pedidoId = Number($('#inputPedidoIdChecklist').val() || window.pedido_id_checklist);
+        if (!pedidoId) {
+            alert('Erro: número do pedido não definido.');
+            return;
+        }
+
+        const $btn = $('#salvarChecklistProducao');
+        const oldHtml = $btn.html();
+        $btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-2"></span>Salvando...');
+
+        const checklist = [];
+
+        $('#conteudoChecklistProducao tbody tr[data-produto-id]').each(function() {
+            const $tr = $(this);
+            const produtoId = Number($tr.data('produtoId'));
+            const terminalId = Number($tr.data('terminalId'));
+
+            const sepNow = $tr.find('.chk-separado').is(':checked') ? 1 : 0;
+            const proNow = $tr.find('.chk-produzido').is(':checked') ? 1 : 0;
+            const dblNow = $tr.find('.chk-double').is(':checked') ? 1 : 0;
+
+            const sepOrig = Number($tr.data('sepOrig'));
+            const proOrig = Number($tr.data('proOrig'));
+            const dblOrig = Number($tr.data('dblOrig'));
+
+            const changed = {};
+            if (sepNow !== sepOrig) changed.separado = sepNow;
+            if (proNow !== proOrig) changed.produzido = proNow;
+            if (dblNow !== dblOrig) changed.double_check = dblNow;
+
+            if (Object.keys(changed).length > 0) {
+                checklist.push({
+                    codigo: produtoId,
+                    terminal_id: terminalId,
+                    ...changed // só manda o que mudou!
+                });
+            }
+        });
+
+        if (checklist.length === 0) {
+            alert('Nada para salvar.');
+            $btn.prop('disabled', false).html(oldHtml);
+            return;
+        }
+
+        $.ajax({
+            url: 'salvar-checklist',
+            type: 'POST',
+            headers: {
+                'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content')
+            },
+            contentType: 'application/json; charset=utf-8',
+            dataType: 'json',
+            data: JSON.stringify({
+                pedido_id: pedidoId,
+                checklist
+            }),
+            success: function(resp) {
+                if (resp?.status === 'ok') {
+                    alert('Checklist salvo com sucesso!');
+                    $('#modalChecklistProducao').modal('hide');
+                } else {
+                    alert(resp?.message || 'Resposta inesperada ao salvar.');
+                }
+            },
+            error: function(xhr) {
+                alert(xhr?.responseJSON?.message || 'Erro ao salvar checklist.');
+                console.error(xhr?.responseText || xhr);
+            },
+            complete: function() {
+                $btn.prop('disabled', false).html(oldHtml);
+            }
+        });
+    }
+</script>

@@ -1,0 +1,69 @@
+<div class="col-sm-12">
+    <div class="container-fluid product-report-wrapper">
+        <div class="row">
+            <div class="col-12">
+                <div class="card">
+                    <div class="card-header card-no-border">
+                        <div class="card-header-right-icon">
+                            <a class="btn btn-primary f-w-500" id="btn_grupo_bens" onclick="CadEntradaMerc();">Incluir
+                                Entrada de Mercadorias</a>
+                        </div>
+                    </div>
+                    <div class="card-body">
+                        <div class="top-body">
+                            <div class="row common-f-start g-sm-3 g-2">
+
+                            </div>
+                        </div>
+                        <div class="product-report">
+                            <div class="recent-table table-responsive custom-scrollbar">
+                                <table class="table" id="index_entradaMerc">
+                                    <thead>
+                                        <tr>
+                                            <th style="text-align: left;"> <span class="c-o-light f-w-600">Id
+                                                    Entrada</span></th>
+                                            <th style="text-align: left;"> <span
+                                                    class="c-o-light f-w-600">Deposito</span></th>
+                                            <th style="text-align: left;"> <span class="c-o-light f-w-600">Id
+                                                    Produto</span></th>
+                                            <th style="text-align: left;"> <span class="c-o-light f-w-600">Nome
+                                                    Produto</span></th>
+                                            <th style="text-align: left;"> <span class="c-o-light f-w-600">Número
+                                                    Pedido</span></th>
+                                            <th style="text-align: left;"> <span class="c-o-light f-w-600">Número
+                                                    Nota</span></th>
+                                            <th style="text-align: left;"> <span
+                                                    class="c-o-light f-w-600">Quantidade</span></th>
+                                            <th style="text-align: left;"> <span class="c-o-light f-w-600">Tipo
+                                                    Lanc</span></th>
+                                            <th style="text-align: left;"> <span
+                                                    class="c-o-light f-w-600">Observação</span></th>
+                                            <th style="text-align: left;"> <span class="c-o-light f-w-600">Data
+                                                    Entrada</span></th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach ($lancamento as $lanc)
+                                            <tr>
+                                                <td>{{ $lanc->id }}</td>
+                                                <td>{{ $lanc->deposito_nome }}</td>
+                                                <td style="text-align: left;">{{ $lanc->id_produto }}</td>
+                                                <td style="text-align: left;">{{ $lanc->nome_descricao }}</td>
+                                                <td style="text-align: left;">{{ $lanc->id_pedido }}</td>
+                                                <td style="text-align: left;">{{ $lanc->num_nfe }}</td>
+                                                <td style="text-align: left;">{{ $lanc->quantidade }}</td>
+                                                <td style="text-align: left;">{{ $lanc->tipo_lanc }}</td>
+                                                <td style="text-align: left;">{{ $lanc->obc_lanc }}</td>
+                                                <td style="text-align: left;">{{ $lanc->created_at }}</td>
+                                            </tr>
+                                        @endforeach
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>

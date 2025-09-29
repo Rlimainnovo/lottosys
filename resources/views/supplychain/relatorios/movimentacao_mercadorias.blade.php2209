@@ -1,0 +1,275 @@
+<div class="container-fluid tp-page">
+    {{-- HEADER --}}
+    <div class="page-header mb-3">
+        <div class="page-header__inner d-flex align-items-center justify-content-between gap-3 flex-wrap">
+            <div class="d-flex align-items-center gap-3">
+                <div class="ph-icon d-none d-sm-inline-flex me-2">
+                    <i class="bi bi-arrows-move"></i>
+                </div>
+                <div>
+                    <h1 class="page-title mb-0">Movimentação de Mercadorias</h1>
+                    <div class="page-subtitle text-muted small">
+                        Relatório de entradas, saídas e transferências a partir de <code>lancamento_estoque_nv</code>.
+                    </div>
+                </div>
+            </div>
+
+            <nav aria-label="breadcrumb" class="ms-auto">
+                <ol class="breadcrumb mb-0 small">
+                    <li class="breadcrumb-item"><a href="{{ url('/') }}" class="text-decoration-none">Início</a>
+                    </li>
+                    <li class="breadcrumb-item">Supply Chain</li>
+                    <li class="breadcrumb-item active" aria-current="page">Movimentação</li>
+                </ol>
+            </nav>
+        </div>
+    </div>
+
+    {{-- FILTROS --}}
+    <div class="card mb-3">
+        <div class="card-body">
+            <form id="mov-filtros" class="row g-2 align-items-end">
+                <div class="col-sm-6 col-md-2">
+                    <label class="form-label mb-1">De</label>
+                    <input type="date" name="de" class="form-control"
+                        value="{{ now()->subDays(30)->format('Y-m-d') }}">
+                </div>
+                <div class="col-sm-6 col-md-2">
+                    <label class="form-label mb-1">Até</label>
+                    <input type="date" name="ate" class="form-control" value="{{ now()->format('Y-m-d') }}">
+                </div>
+                <div class="col-sm-6 col-md-2">
+                    <label class="form-label mb-1">Tipo</label>
+                    <select name="tipo" class="form-select">
+                        <option value="">Todos</option>
+                        <option value="E">Entradas (E)</option>
+                        <option value="S">Saídas (S)</option>
+                    </select>
+                </div>
+                <div class="col-sm-6 col-md-2">
+                    <label class="form-label mb-1">Produto (SKU)</label>
+                    <input type="text" name="sku" class="form-control" placeholder="sku" autocomplete="off">
+                </div>
+
+                <div class="col-sm-6 col-md-2">
+                    <label class="form-label mb-1">Depósito</label>
+                    <select id="sel-deposito" name="deposito" class="form-select">
+                        <option value="">Todos</option>
+                    </select>
+                </div>
+                <div class="col-sm-6 col-md-2">
+                    <label class="form-label mb-1">Galpão</label>
+                    <select id="sel-galpao" name="galpao" class="form-select">
+                        <option value="">Todos</option>
+                    </select>
+                </div>
+                <div class="col-sm-6 col-md-2">
+                    <label class="form-label mb-1">Local</label>
+                    <select id="sel-local" name="local" class="form-select">
+                        <option value="">Todos</option>
+                    </select>
+                </div>
+
+                <div class="col-sm-6 col-md-2">
+                    <button type="button" id="mov-buscar" class="btn btn-primary w-100">
+                        <i class="bi bi-search"></i> Buscar
+                    </button>
+                </div>
+                <div class="col-sm-6 col-md-2">
+                    <a id="mov-export" class="btn btn-outline-secondary w-100" href="#">
+                        <i class="bi bi-filetype-csv"></i> Exportar CSV
+                    </a>
+                </div>
+            </form>
+
+            
+        </div>
+    </div>
+
+    {{-- SUMÁRIOS --}}
+    <div class="row g-3 mb-2">
+        <div class="col-md-4">
+            <div class="alert alert-light border">
+                <div class="small text-muted">Entradas (qtd)</div>
+                <div id="mov-sum-entradas" class="fs-4 fw-bold">0</div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="alert alert-light border">
+                <div class="small text-muted">Saídas (qtd)</div>
+                <div id="mov-sum-saidas" class="fs-4 fw-bold">0</div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="alert alert-light border">
+                <div class="small text-muted">Saldo (E - S)</div>
+                <div id="mov-sum-saldo" class="fs-4 fw-bold">0</div>
+            </div>
+        </div>
+    </div>
+
+    {{-- TABELA --}}
+    <div class="card">
+        <div class="card-body">
+            <div class="table-responsive">
+                <table id="mov-tabela" class="table table-sm table-striped align-middle">
+                    <thead>
+                        <tr>
+                            <th>Data/Hora</th>
+                            <th>Tipo</th>
+                            <th>Qtd</th>
+                            <th>SKU</th>
+                            <th>Produto</th>
+                            <th>Depósito</th>
+                            <th>Galpão</th>
+                            <th>Local</th>
+                            <th>Entrada R$</th>
+                            <th>Saída R$</th>
+                            <th>Saldo R$</th>
+                        </tr>
+                    </thead>
+                    <tbody></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+{{-- Rotas para o JS externo --}}
+<script>
+    window.SC_ROUTES = window.SC_ROUTES || {};
+    window.SC_ROUTES.mov = {
+        data: @json(route('sc.mov.data')),
+        export: @json(route('sc.mov.export')),
+        selects: {
+            depositos: @json(route('sc.mov.selects.depositos')),
+            galpoesPorDepositoTpl: @json(route('sc.mov.selects.galpoes_por_deposito', ['id' => '__ID__'])),
+            locaisPorGalpaoTpl: @json(route('sc.mov.selects.locais_por_galpao', ['id' => '__ID__'])),
+            resolvePorGalpaoTpl: @json(route('sc.mov.selects.resolve_galpao', ['id' => '__ID__'])),
+            resolvePorLocalTpl: @json(route('sc.mov.selects.resolve_local', ['id' => '__ID__']))
+        }
+    };
+</script>
+
+<style>
+  /* =======================
+     PAGE HEADER (tema TP)
+     ======================= */
+  .tp-page .page-header{
+    --ph-accent:#0094b5;
+    background:linear-gradient(180deg,rgba(0,148,181,.09) 0%, rgba(0,148,181,.03) 100%);
+    border:1px solid #ecf3fa;
+    border-radius:12px;
+    /* igual ao padding do card-body para alinhar com os filtros */
+    padding:16px 1rem 14px;
+    box-shadow:0 2px 6px rgba(0,0,0,.03);
+    position:relative;
+  }
+  .tp-page .page-header__inner{ width:100%; max-width:100%; gap:.75rem; }
+
+  /* remove ícone e qualquer recuo extra */
+  .tp-page .ph-icon{ display:none !important; }
+
+  /* tira qualquer “pill/fundo” do h1 (e de possíveis marks) */
+  .tp-page h1.page-title,
+  .tp-page h1.page-title *,
+  .tp-page h1.page-title mark{
+    background:transparent !important;
+    box-shadow:none !important;
+    border:0 !important;
+    padding:0 !important;
+  }
+  .tp-page h1.page-title::before,
+  .tp-page h1.page-title::after{ content:none !important; display:none !important; }
+
+  .tp-page .page-title{
+    font-size:clamp(1.25rem,1rem + 1vw,1.65rem);
+    font-weight:800;
+    letter-spacing:.2px;
+    margin:0 !important;
+    line-height:1.15;
+  }
+  .tp-page .page-subtitle{ margin-top:.25rem; color:#6c757d; }
+  .tp-page .page-subtitle code{ color:var(--ph-accent); background:transparent; padding:0; }
+
+  .tp-page .breadcrumb{
+    --bs-breadcrumb-divider:"/";
+    --bs-breadcrumb-divider-color:#adb5bd;
+    margin:.25rem 0 0 0;
+  }
+  .tp-page .breadcrumb .breadcrumb-item a{ color:var(--ph-accent); text-decoration:none; }
+  .tp-page .breadcrumb .breadcrumb-item a:hover{ text-decoration:underline; }
+  .tp-page .breadcrumb .breadcrumb-item.active{ color:#6c757d; }
+  .tp-page .breadcrumb .breadcrumb-item+.breadcrumb-item::before{ color:rgba(0,0,0,.35); }
+
+  @media (min-width:992px){
+    .tp-page .page-header{ position:sticky; top:12px; z-index:2; }
+  }
+
+  /* =======================
+     TABELA MOVIMENTAÇÃO
+     ======================= */
+  .tp-page #mov-tabela{ table-layout:fixed; width:100%; }
+
+  .tp-page #mov-tabela th,
+  .tp-page #mov-tabela td{
+    padding:.5rem .6rem;
+    vertical-align:middle;
+    text-align:left;                 /* tudo à esquerda */
+  }
+
+  /* Cabeçalho com a paleta TP */
+  .tp-page #mov-tabela thead th,
+  .tp-page #mov-tabela thead.table-light th{
+    background-color:rgba(0,148,181,.12) !important;
+    color:inherit !important;
+    border-color:rgba(0,148,181,.30) !important;
+    font-size:.92rem;
+    font-weight:600;
+  }
+  .tp-page #mov-tabela thead th:first-child{ border-top-left-radius:.5rem; }
+  .tp-page #mov-tabela thead th:last-child { border-top-right-radius:.5rem; }
+  .tp-page #mov-tabela thead{ position:sticky; top:0; z-index:2; }
+
+  /* Produto pode ser longo (coluna 5) */
+  .tp-page #mov-tabela th:nth-child(5),
+  .tp-page #mov-tabela td:nth-child(5){
+    max-width:320px; white-space:normal; word-break:break-word;
+  }
+
+  /* Depósito / Galpão / Local (6..8) podem quebrar linha */
+  .tp-page #mov-tabela th:nth-child(6),
+  .tp-page #mov-tabela td:nth-child(6),
+  .tp-page #mov-tabela th:nth-child(7),
+  .tp-page #mov-tabela td:nth-child(7),
+  .tp-page #mov-tabela th:nth-child(8),
+  .tp-page #mov-tabela td:nth-child(8){
+    white-space:normal; word-break:break-word;
+  }
+
+  /* Datas, Qtd e SKU sem quebra (1,3,4) */
+  .tp-page #mov-tabela th:nth-child(1),
+  .tp-page #mov-tabela td:nth-child(1),
+  .tp-page #mov-tabela th:nth-child(3),
+  .tp-page #mov-tabela td:nth-child(3),
+  .tp-page #mov-tabela th:nth-child(4),
+  .tp-page #mov-tabela td:nth-child(4){
+    white-space:nowrap;
+  }
+
+  /* Hover sutil nas linhas */
+  .tp-page #mov-tabela tbody tr:hover{
+    background:rgba(0,148,181,.06);
+  }
+
+  /* Pequenos ajustes em telas menores */
+  @media (max-width: 768px){
+    .tp-page #mov-tabela th,
+    .tp-page #mov-tabela td{ padding:.45rem .5rem; }
+    .tp-page #mov-tabela{ font-size:.95rem; }
+  }
+</style>
+
+
+
+

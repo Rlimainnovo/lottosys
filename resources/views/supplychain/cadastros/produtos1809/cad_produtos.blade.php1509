@@ -1,0 +1,752 @@
+<div class="mail-body-wrapper cad_prod">
+
+    {{-- PAGE HEADER --}}
+    <div class="page-header mb-3">
+        <div class="page-header__inner d-flex align-items-center justify-content-between gap-3 flex-wrap">
+            <div class="d-flex align-items-center gap-3">
+                <div class="ph-icon d-none d-sm-inline-flex me-2">
+                    {{-- Troque para FontAwesome se já migrou ícones --}}
+                    <i class="fa-solid fa-box"></i>
+                </div>
+                <div>
+                    <h1 class="page-title mb-0">
+                        {{ isset($produto) ? 'Editar Produto' : 'Cadastrar Produto' }}
+                    </h1>
+                    <div class="page-subtitle text-muted small">
+                        Cadastre, consulte e gerencie seus produtos e fornecedores.
+                    </div>
+                </div>
+            </div>
+
+            <nav aria-label="breadcrumb" class="ms-auto">
+                <ol class="breadcrumb mb-0 small">
+                    <li class="breadcrumb-item">
+                        <a href="{{ url('/') }}" class="text-decoration-none">Supply Chain</a>
+                    </li>
+                    <li class="breadcrumb-item">
+                        <a href="javascript:void(0)" onclick="VoltarProd()">Materiais e Produtos</a>
+                    </li>
+                    <li class="breadcrumb-item active" aria-current="page">
+                        {{ isset($produto) ? 'Editar' : 'Cadastrar' }}
+                    </li>
+                </ol>
+            </nav>
+        </div>
+    </div>
+    @php
+        $isEdit = isset($produto);
+        $action = $isEdit
+            ? route('supplychain.update_produtos', $produto->id) // UPDATE (PUT)
+            : route('supplychain.create_produtos'); // CREATE (POST)
+
+        // Defaults (create)
+        $ncmSelecionado = $ncmSelecionado ?? null;
+        $fornPreset = $fornPreset ?? [];
+        $tipoItem = $tipoItem ?? collect();
+        $tiposMedida = $tiposMedida ?? collect();
+        $status = $status ?? collect();
+        $fornecedores_prod = $fornecedores_prod ?? collect();
+        $sku = old('codigosku_prod', $sku ?? ($produto->sku ?? ''));
+    @endphp
+
+    <!--<div class="card-header">
+        <h5>{{ $isEdit ? 'Editar Produtos - ' . ($produto->nome_descricao ?? '') : 'Cadastro de Produtos' }}</h5>
+    </div>-->
+
+    <div class="card-body">
+        <div class="card-wrapper border rounded-3">
+
+            {{-- ====================== FORM ====================== --}}
+            <form id="formProdutos" method="POST" enctype="multipart/form-data" action="{{ $action }}">
+                @csrf
+                @if ($isEdit)
+                    @method('PUT')
+                    <input type="hidden" id="produto_id" name="produto_id" value="{{ $produto->id }}">
+                @endif
+
+                {{-- ====================== DADOS CADASTRAIS ====================== --}}
+                <div class="row g-3 mb-3">
+                    <div class="card-header">
+                        <h5>Dados Cadastrais</h5>
+                    </div>
+                </div>
+
+                {{-- Imagem atual (apenas no EDIT) --}}
+                @if ($isEdit && !empty($produto->anexo))
+                    <div class="row g-3">
+                        <div class="col-md-6 mb-3">
+                            <label class="col-form-label pt-0">Imagem Atual</label>
+                            <div class="mb-2">
+                                <img src="{{ asset('storage/produtos/' . $produto->anexo) }}" alt="Imagem do Produto"
+                                    width="100" height="100">
+                                <br>
+                                <a href="{{ asset('storage/produtos/' . $produto->anexo) }}" target="_blank">Ver imagem
+                                    completa</a>
+                            </div>
+                        </div>
+                    </div>
+                @endif
+
+                <div class="row g-3">
+                    <div class="col-md-12 mb-3">
+                        <label class="col-form-label pt-0" for="imagemprod">Imagem do Produto</label>
+                        <input class="form-control" id="imagemprod" name="imagemprod" type="file"
+                            accept=".png, .jpg, .jpeg">
+                        @error('imagemprod')
+                            <small class="text-danger">{{ $message }}</small>
+                        @enderror
+                    </div>
+                </div>
+
+                <div class="row g-3">
+                    <div class="col-md-1 mb-3">
+                        <label class="col-form-label pt-0" for="codigosku_prod">SKU*</label>
+                        <input class="form-control" id="codigosku_prod" name="codigosku_prod" type="text"
+                            value="{{ $sku }}" readonly required>
+                        @error('codigosku_prod')
+                            <small class="text-danger">{{ $message }}</small>
+                        @enderror
+                    </div>
+
+                    <div class="col-md-4 mb-3">
+                        <label class="col-form-label pt-0" for="desc_prod">Descrição*</label>
+                        <input class="form-control" id="desc_prod" name="desc_prod" type="text"
+                            value="{{ old('desc_prod', $produto->nome_descricao ?? '') }}" required>
+                        @error('desc_prod')
+                            <small class="text-danger">{{ $message }}</small>
+                        @enderror
+                    </div>
+
+                    <div class="col-md-2 mb-3">
+                        <label class="col-form-label pt-0" for="apelido_prod">Apelido*</label>
+                        <input class="form-control" id="apelido_prod" name="apelido_prod" type="text"
+                            value="{{ old('apelido_prod', $produto->apelido ?? '') }}" required>
+                        @error('apelido_prod')
+                            <small class="text-danger">{{ $message }}</small>
+                        @enderror
+                    </div>
+
+                    <div class="col-md-2 mb-3">
+                        <label class="col-form-label pt-0" for="id_tipo_itemprod">Categoria*</label>
+                        <select class="form-select" id="id_tipo_itemprod" name="id_tipo_itemprod">
+                            <option value=""></option>
+                            @foreach ($tipoItem as $tipoItens)
+                                <option value="{{ $tipoItens->id }}"
+                                    {{ (string) old('id_tipo_itemprod', $produto->id_tipo_item ?? '') === (string) $tipoItens->id ? 'selected' : '' }}>
+                                    {{ $tipoItens->descricao }}
+                                </option>
+                            @endforeach
+                        </select>
+                        @error('id_tipo_itemprod')
+                            <small class="text-danger">{{ $message }}</small>
+                        @enderror
+                    </div>
+                </div>
+
+                {{-- ====================== DADOS FISCAIS ====================== --}}
+                <div class="row g-3 mb-3">
+                    <div class="card-header">
+                        <h5>Dados Fiscais</h5>
+                    </div>
+                </div>
+
+                <div class="row g-3">
+                    <div class="col-md-4 mb-3">
+                        <label class="form-label" for="ncmprod">NCM</label>
+
+                        {{-- Se estiver editando e já existir NCM no produto, renderizamos a option selecionada.
+       Isso garante que o valor apareça na tela ANTES do Select2 inicializar. --}}
+                        <select id="ncmprod" name="ncmprod" class="form-control" required>
+                            @php
+                                $oldNcmId = old('ncmprod'); // se vier de erro de validação
+                                $preNcm = $ncmSelecionado ?? null; // do controller (['id' => ..., 'text' => ...])
+                            @endphp
+
+                            @if ($oldNcmId && (!$preNcm || (string) $preNcm['id'] !== (string) $oldNcmId))
+                                {{-- Caso tenha voltado com old() e o option não esteja na lista, mostramos um placeholder até o JS resolver via AJAX --}}
+                                <option value="{{ $oldNcmId }}" selected>Selecionado (carregando…)</option>
+                            @elseif ($preNcm)
+                                <option value="{{ $preNcm['id'] }}" selected>{{ $preNcm['text'] }}</option>
+                            @else
+                                <option value="" selected disabled>Selecione o NCM…</option>
+                            @endif
+                        </select>
+
+                        @error('ncmprod')
+                            <small class="text-danger">{{ $message }}</small>
+                        @enderror
+                    </div>
+
+                    <div class="col-md-2 mb-3">
+                        <label class="form-label" for="cestprod">CEST</label>
+                        <input class="form-control" id="cestprod" name="cestprod" type="text"
+                            value="{{ old('cestprod', $produto->cest ?? '') }}">
+                        @error('cestprod')
+                            <small class="text-danger">{{ $message }}</small>
+                        @enderror
+                    </div>
+
+                    <div class="col-md-2 mb-3">
+                        <label class="form-label" for="valor_prod">Valor</label>
+                        <input class="form-control mascaraMoeda" id="valor_prod" name="valor_prod" type="text"
+                            value="{{ old('valor_prod', $produto->preco ?? '') }}">
+                        @error('valor_prod')
+                            <small class="text-danger">{{ $message }}</small>
+                        @enderror
+                    </div>
+
+                    <div class="col-md-2 mb-3">
+                        <label class="form-label" for="icms_prod">%ICMS</label>
+                        <input class="form-control mascaraNumerica" id="icms_prod" name="icms_prod" type="text"
+                            value="{{ old('icms_prod', $produto->icms ?? '') }}">
+                    </div>
+
+                    <div class="col-md-2 mb-3">
+                        <label class="form-label" for="ipi_prod">%IPI</label>
+                        <input class="form-control mascaraNumerica" id="ipi_prod" name="ipi_prod" type="text"
+                            value="{{ old('ipi_prod', $produto->ipi ?? '') }}">
+                    </div>
+                </div>
+
+                <div class="row g-3">
+                    <div class="col-md-1 mb-3">
+                        <label class="form-label" for="pis_prod">%PIS</label>
+                        <input class="form-control mascaraNumerica" id="pis_prod" name="pis_prod" type="text"
+                            value="{{ old('pis_prod', $produto->pis ?? '') }}">
+                    </div>
+
+                    <div class="col-md-1 mb-3">
+                        <label class="form-label" for="cofins_prod">%COFINS</label>
+                        <input class="form-control mascaraNumerica" id="cofins_prod" name="cofins_prod"
+                            type="text" value="{{ old('cofins_prod', $produto->cofins ?? '') }}">
+                    </div>
+
+                    <div class="col-md-2 mb-3">
+                        <label class="form-label" for="icmsst_prod">%ICMS ST</label>
+                        <input class="form-control mascaraNumerica" id="icmsst_prod" name="icmsst_prod"
+                            type="text" value="{{ old('icmsst_prod', $produto->icms_st ?? '') }}">
+                    </div>
+
+                    <div class="col-md-2 mb-3">
+                        <label class="form-label" for="piscoMonofasico_prod">PISCO MONOFÁSICO</label>
+                        <input class="form-control mascaraNumerica" id="piscoMonofasico_prod"
+                            name="piscoMonofasico_prod" type="text"
+                            value="{{ old('piscoMonofasico_prod', $produto->pisco_monofasico ?? '') }}">
+                    </div>
+
+                    <div class="col-md-3 mb-3">
+                        <label class="form-label" for="distrito_prod">Distrito</label>
+                        <input class="form-control" id="distrito_prod" name="distrito_prod" type="text"
+                            value="{{ old('distrito_prod', $produto->distrito ?? '') }}">
+                    </div>
+                </div>
+
+                {{-- ====================== DADOS FORNECEDOR (até 3) ====================== --}}
+                <div class="row g-3 mb-3">
+                    <div class="card-header d-flex align-items-center justify-content-between">
+                        <h5 class="mb-0">Dados do(s) Fornecedor(es)</h5>
+                        <div class="d-flex gap-2">
+                            <small class="text-muted me-2">máx. 3</small>
+                            <button type="button" class="btn btn-outline-primary btn-sm" id="btnAddFornecedor">
+                                <i class="fa-solid fa-user-plus"></i> Adicionar fornecedor
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="fornecedoresWrapper" class="d-flex flex-column gap-3">
+                    {{-- Fornecedor #1 (obrigatório) --}}
+                    @php $fp0 = $fornPreset[0] ?? []; @endphp
+                    <div class="fornecedor-item border rounded-3 p-3" data-index="0">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <h6 class="mb-0">Fornecedor #1 <span class="text-danger">*</span></h6>
+                            <button type="button" class="btn btn-light btn-sm btnRemoveFornecedor" disabled
+                                title="Não é possível remover o 1º fornecedor">
+                                <i class="fa-solid fa-trash"></i>
+                            </button>
+                        </div>
+
+                        {{-- Grid sem scroll; 1 linha no ≥ xl --}}
+                        <div class="row g-2 align-items-end">
+                            <div class="col-12 col-md-6 col-xl-2">
+                                <label class="form-label" for="fornecedores_0_fornecedor_id">Fornecedor</label>
+                                <select class="form-select forn-select" id="fornecedores_0_fornecedor_id"
+                                    name="fornecedores[0][fornecedor_id]" required>
+                                    <option value=""></option>
+                                    @foreach ($fornecedores_prod as $f_prod)
+                                        <option value="{{ $f_prod->id }}"
+                                            {{ (string) old('fornecedores.0.fornecedor_id', $fp0['fornecedor_id'] ?? '') === (string) $f_prod->id ? 'selected' : '' }}>
+                                            {{ $f_prod->id }} - {{ $f_prod->nome }}
+                                        </option>
+                                    @endforeach
+                                </select>
+                                @error('fornecedores.0.fornecedor_id')
+                                    <small class="text-danger">{{ $message }}</small>
+                                @enderror
+                            </div>
+
+                            <div class="col-12 col-md-6 col-xl-2">
+                                <label class="form-label" for="fornecedores_0_nome">Nome</label>
+                                <input class="form-control" id="fornecedores_0_nome" name="fornecedores[0][nome]"
+                                    value="{{ old('fornecedores.0.nome', $fp0['nome'] ?? '') }}" type="text"
+                                    readonly>
+                            </div>
+
+                            <div class="col-12 col-md-6 col-xl-2">
+                                <label class="form-label" for="fornecedores_0_cnpj">CNPJ</label>
+                                <input class="form-control mascaraNumerica" id="fornecedores_0_cnpj"
+                                    name="fornecedores[0][cnpj]"
+                                    value="{{ old('fornecedores.0.cnpj', $fp0['cnpj'] ?? '') }}" type="text"
+                                    readonly>
+                            </div>
+
+                            <div class="col-12 col-md-6 col-xl-2">
+                                <label class="form-label" for="fornecedores_0_endereco">Endereço</label>
+                                <input class="form-control" id="fornecedores_0_endereco"
+                                    name="fornecedores[0][endereco]"
+                                    value="{{ old('fornecedores.0.endereco', $fp0['endereco'] ?? '') }}"
+                                    type="text" readonly>
+                            </div>
+
+                            <div class="col-12 col-md-4 col-xl-1">
+                                <label class="form-label" for="fornecedores_0_bairro">Bairro</label>
+                                <input class="form-control" id="fornecedores_0_bairro" name="fornecedores[0][bairro]"
+                                    value="{{ old('fornecedores.0.bairro', $fp0['bairro'] ?? '') }}" type="text"
+                                    readonly>
+                            </div>
+
+                            <div class="col-12 col-md-4 col-xl-1">
+                                <label class="form-label" for="fornecedores_0_telefone">Telefone</label>
+                                <input class="form-control" id="fornecedores_0_telefone"
+                                    name="fornecedores[0][telefone]"
+                                    value="{{ old('fornecedores.0.telefone', $fp0['telefone'] ?? '') }}"
+                                    type="text" readonly>
+                            </div>
+
+                            <div class="col-12 col-md-4 col-xl-1">
+                                <label class="form-label" for="fornecedores_0_vendedor">Vendedor</label>
+                                <input class="form-control" id="fornecedores_0_vendedor"
+                                    name="fornecedores[0][vendedor]"
+                                    value="{{ old('fornecedores.0.vendedor', $fp0['vendedor'] ?? '') }}"
+                                    type="text">
+                            </div>
+
+                            <div class="col-12 col-md-4 col-xl-1">
+                                <label class="form-label" for="fornecedores_0_valor">Valor</label>
+                                <input class="form-control mascaraMoeda" id="fornecedores_0_valor"
+                                    name="fornecedores[0][valor]" type="text"
+                                    value="{{ old('fornecedores.0.valor', $fp0['valor'] ?? '') }}">
+                            </div>
+                        </div>
+                    </div>
+
+                    {{-- Renderiza #2 e #3 do servidor se vierem no preset --}}
+                    @php $extraPreset = collect($fornPreset)->slice(1)->values(); @endphp
+                    @foreach ($extraPreset as $idx => $fp)
+                        @php
+                            $i = $idx + 1;
+                            $human = $i + 1;
+                        @endphp
+                        <div class="fornecedor-item border rounded-3 p-3" data-index="{{ $i }}">
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <h6 class="mb-0">Fornecedor #{{ $human }}</h6>
+                                <button type="button" class="btn btn-outline-danger btn-sm btnRemoveFornecedor"
+                                    title="Remover fornecedor">
+                                    <i class="fa-solid fa-trash"></i>
+                                </button>
+                            </div>
+
+                            <div class="row g-2 align-items-end">
+                                <div class="col-12 col-md-6 col-xl-2">
+                                    <label class="form-label"
+                                        for="fornecedores_{{ $i }}_fornecedor_id">Fornecedor</label>
+                                    <select class="form-select forn-select"
+                                        id="fornecedores_{{ $i }}_fornecedor_id"
+                                        name="fornecedores[{{ $i }}][fornecedor_id]">
+                                        <option value=""></option>
+                                        @foreach ($fornecedores_prod as $f_prod)
+                                            <option value="{{ $f_prod->id }}"
+                                                {{ (string) old("fornecedores.$i.fornecedor_id", $fp['fornecedor_id'] ?? '') === (string) $f_prod->id ? 'selected' : '' }}>
+                                                {{ $f_prod->id }} - {{ $f_prod->nome }}
+                                            </option>
+                                        @endforeach
+                                    </select>
+                                </div>
+
+                                <div class="col-12 col-md-6 col-xl-2">
+                                    <label class="form-label"
+                                        for="fornecedores_{{ $i }}_nome">Nome</label>
+                                    <input class="form-control" id="fornecedores_{{ $i }}_nome"
+                                        name="fornecedores[{{ $i }}][nome]"
+                                        value="{{ old("fornecedores.$i.nome", $fp['nome'] ?? '') }}" type="text"
+                                        readonly>
+                                </div>
+
+                                <div class="col-12 col-md-6 col-xl-2">
+                                    <label class="form-label"
+                                        for="fornecedores_{{ $i }}_cnpj">CNPJ</label>
+                                    <input class="form-control mascaraNumerica"
+                                        id="fornecedores_{{ $i }}_cnpj"
+                                        name="fornecedores[{{ $i }}][cnpj]"
+                                        value="{{ old("fornecedores.$i.cnpj", $fp['cnpj'] ?? '') }}" type="text"
+                                        readonly>
+                                </div>
+
+                                <div class="col-12 col-md-6 col-xl-2">
+                                    <label class="form-label"
+                                        for="fornecedores_{{ $i }}_endereco">Endereço</label>
+                                    <input class="form-control" id="fornecedores_{{ $i }}_endereco"
+                                        name="fornecedores[{{ $i }}][endereco]"
+                                        value="{{ old("fornecedores.$i.endereco", $fp['endereco'] ?? '') }}"
+                                        type="text" readonly>
+                                </div>
+
+                                <div class="col-12 col-md-4 col-xl-1">
+                                    <label class="form-label"
+                                        for="fornecedores_{{ $i }}_bairro">Bairro</label>
+                                    <input class="form-control" id="fornecedores_{{ $i }}_bairro"
+                                        name="fornecedores[{{ $i }}][bairro]"
+                                        value="{{ old("fornecedores.$i.bairro", $fp['bairro'] ?? '') }}"
+                                        type="text" readonly>
+                                </div>
+
+                                <div class="col-12 col-md-4 col-xl-1">
+                                    <label class="form-label"
+                                        for="fornecedores_{{ $i }}_telefone">Telefone</label>
+                                    <input class="form-control" id="fornecedores_{{ $i }}_telefone"
+                                        name="fornecedores[{{ $i }}][telefone]"
+                                        value="{{ old("fornecedores.$i.telefone", $fp['telefone'] ?? '') }}"
+                                        type="text" readonly>
+                                </div>
+
+                                <div class="col-12 col-md-4 col-xl-1">
+                                    <label class="form-label"
+                                        for="fornecedores_{{ $i }}_vendedor">Vendedor</label>
+                                    <input class="form-control" id="fornecedores_{{ $i }}_vendedor"
+                                        name="fornecedores[{{ $i }}][vendedor]"
+                                        value="{{ old("fornecedores.$i.vendedor", $fp['vendedor'] ?? '') }}"
+                                        type="text">
+                                </div>
+
+                                <div class="col-12 col-md-4 col-xl-1">
+                                    <label class="form-label"
+                                        for="fornecedores_{{ $i }}_valor">Valor</label>
+                                    <input class="form-control mascaraMoeda"
+                                        id="fornecedores_{{ $i }}_valor"
+                                        name="fornecedores[{{ $i }}][valor]" type="text"
+                                        value="{{ old("fornecedores.$i.valor", $fp['valor'] ?? '') }}">
+                                </div>
+                            </div>
+                        </div>
+                    @endforeach
+                </div>
+
+                {{-- Template para Fornecedor #2 e #3 (JS) --}}
+                <template id="tplFornecedor">
+                    <div class="fornecedor-item border rounded-3 p-3" data-index="__IDX__">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <h6 class="mb-0">Fornecedor #__HUMAN__</h6>
+                            <button type="button" class="btn btn-outline-danger btn-sm btnRemoveFornecedor"
+                                title="Remover fornecedor">
+                                <i class="fa-solid fa-trash"></i>
+                            </button>
+                        </div>
+
+                        <div class="row g-2 align-items-end">
+                            <div class="col-12 col-md-6 col-xl-2">
+                                <label class="form-label" for="fornecedores___IDX___fornecedor_id">Fornecedor</label>
+                                <select class="form-select forn-select" id="fornecedores___IDX___fornecedor_id"
+                                    name="fornecedores[__IDX__][fornecedor_id]">
+                                    <option value=""></option>
+                                    @foreach ($fornecedores_prod as $f_prod)
+                                        <option value="{{ $f_prod->id }}">{{ $f_prod->id }} -
+                                            {{ $f_prod->nome }}</option>
+                                    @endforeach
+                                </select>
+                            </div>
+
+                            <div class="col-12 col-md-6 col-xl-2">
+                                <label class="form-label" for="fornecedores___IDX___nome">Nome</label>
+                                <input class="form-control" id="fornecedores___IDX___nome"
+                                    name="fornecedores[__IDX__][nome]" type="text" readonly>
+                            </div>
+
+                            <div class="col-12 col-md-6 col-xl-2">
+                                <label class="form-label" for="fornecedores___IDX___cnpj">CNPJ</label>
+                                <input class="form-control mascaraNumerica" id="fornecedores___IDX___cnpj"
+                                    name="fornecedores[__IDX__][cnpj]" type="text" readonly>
+                            </div>
+
+                            <div class="col-12 col-md-6 col-xl-2">
+                                <label class="form-label" for="fornecedores___IDX___endereco">Endereço</label>
+                                <input class="form-control" id="fornecedores___IDX___endereco"
+                                    name="fornecedores[__IDX__][endereco]" type="text" readonly>
+                            </div>
+
+                            <div class="col-12 col-md-4 col-xl-1">
+                                <label class="form-label" for="fornecedores___IDX___bairro">Bairro</label>
+                                <input class="form-control" id="fornecedores___IDX___bairro"
+                                    name="fornecedores[__IDX__][bairro]" type="text" readonly>
+                            </div>
+
+                            <div class="col-12 col-md-4 col-xl-1">
+                                <label class="form-label" for="fornecedores___IDX___telefone">Telefone</label>
+                                <input class="form-control" id="fornecedores___IDX___telefone"
+                                    name="fornecedores[__IDX__][telefone]" type="text" readonly>
+                            </div>
+
+                            <div class="col-12 col-md-4 col-xl-1">
+                                <label class="form-label" for="fornecedores___IDX___vendedor">Vendedor</label>
+                                <input class="form-control" id="fornecedores___IDX___vendedor"
+                                    name="fornecedores[__IDX__][vendedor]" type="text">
+                            </div>
+
+                            <div class="col-12 col-md-4 col-xl-1">
+                                <label class="form-label" for="fornecedores___IDX___valor">Valor</label>
+                                <input class="form-control mascaraMoeda" id="fornecedores___IDX___valor"
+                                    name="fornecedores[__IDX__][valor]" type="text">
+                            </div>
+                        </div>
+                    </div>
+                </template>
+
+
+                {{-- ====================== DADOS OPERACIONAIS ====================== --}}
+                <div class="row g-3 mb-3">
+                    <div class="card-header">
+                        <h5>Dados Operacionais</h5>
+                    </div>
+                </div>
+
+                <div class="row g-3">
+                    <div class="col-md-3 mb-3">
+                        <label class="col-form-label pt-0" for="id_unidadeprod">Unidade Med*</label>
+                        <select class="form-select" id="id_unidadeprod" name="id_unidadeprod" required>
+                            <option value=""></option>
+                            @foreach ($tiposMedida as $medida)
+                                <option value="{{ $medida->id }}"
+                                    {{ (string) old('id_unidadeprod', $produto->id_unidade ?? '') === (string) $medida->id ? 'selected' : '' }}>
+                                    {{ $medida->sigla }}
+                                </option>
+                            @endforeach
+                        </select>
+                        @error('id_unidadeprod')
+                            <small class="text-danger">{{ $message }}</small>
+                        @enderror
+                    </div>
+
+                    <div class="col-md-2 mb-3">
+                        <label class="form-label" for="estoque_min">Estoque Minimo</label>
+                        <input class="form-control" id="estoque_min" name="estoque_min" type="text"
+                            value="{{ old('estoque_min', $produto->estoque_minimo ?? '') }}">
+                    </div>
+
+                    <div class="col-md-2 mb-3">
+                        <label class="form-label" for="estoque_max">Estoque Máximo</label>
+                        <input class="form-control" id="estoque_max" name="estoque_max" type="text"
+                            value="{{ old('estoque_max', $produto->estoque_maximo ?? '') }}">
+                    </div>
+
+                    <div class="col-md-3 mb-3">
+                        <label class="form-label" for="prazo_rep">Prazo de Reposição</label>
+                        <input class="form-control" id="prazo_rep" name="prazo_rep" type="text"
+                            value="{{ old('prazo_rep', $produto->prazo_reposicao ?? '') }}">
+                    </div>
+
+                    <div class="col-md-2 mb-3">
+                        <label class="form-label" for="status_prod">Status do Produto</label>
+                        <select class="form-select" id="status_prod" name="status_prod">
+                            <option value=""></option>
+                            @foreach ($status as $st)
+                                <option value="{{ $st->id }}"
+                                    {{ (string) old('status_prod', $produto->id_status ?? '') === (string) $st->id ? 'selected' : '' }}>
+                                    {{ $st->descricao }}
+                                </option>
+                            @endforeach
+                        </select>
+                    </div>
+                </div>
+
+                <div class="row g-3 mb-3">
+                    <div class="card-header">
+                        <h5>Observação</h5>
+                    </div>
+                </div>
+
+                <div class="row g-3">
+                    <div class="col-md-12 mb-3">
+                        <textarea class="form-control" id="obs_prod" name="obs_prod">{{ old('obs_prod', $produto->obs ?? '') }}</textarea>
+                    </div>
+                </div>
+
+                <div id="form-errors" class="m-2">
+                    @if ($errors->any())
+                        <div class="alert alert-danger">
+                            <ul class="mb-0">
+                                @foreach ($errors->all() as $error)
+                                    <li>{{ $error }}</li>
+                                @endforeach
+                            </ul>
+                        </div>
+                    @endif
+                </div>
+
+                <div class="card-footer text-end">
+                    <button id="btn_cadastrar_fornecedores" onclick="cad_produtos(this);" class="btn btn-primary"
+                        type="button">
+                        Salvar
+                    </button>
+                    <a onclick="VoltarProd();" class="btn button-light-primary">Voltar</a>
+                </div>
+            </form>
+
+        </div>
+    </div>
+</div>
+
+{{-- ====================== PRESETS (edit x create) ====================== --}}
+<script>
+    window.__EDIT_MODE__ = {{ $isEdit ? 'true' : 'false' }};
+    // NCM preselect (para Select2): { id, text } ou null
+    window.__NCM_PRESELECT__ = @json($ncmSelecionado);
+    // Preset de fornecedores vindo do controller (edit) ou []
+    window.__FORN_PRESET__ = @json($fornPreset);
+
+    @if ($isEdit)
+        // Preset dos campos simples (se você usa algum JS para setar depois)
+        window.__PROD_PRESET__ = {
+            desc_prod: @json($produto->nome_descricao),
+            apelido_prod: @json($produto->apelido),
+            id_tipo_itemprod: @json($produto->id_tipo_item),
+            id_unidadeprod: @json($produto->id_unidade),
+            status_prod: @json($produto->id_status),
+            cestprod: @json($produto->cest),
+            valor_prod: @json($produto->preco),
+            icms_prod: @json($produto->icms),
+            ipi_prod: @json($produto->ipi),
+            pis_prod: @json($produto->pis),
+            cofins_prod: @json($produto->cofins),
+            icmsst_prod: @json($produto->icms_st),
+            piscoMonofasico_prod: @json($produto->pisco_monofasico),
+            distrito_prod: @json($produto->distrito),
+            estoque_min: @json($produto->estoque_minimo),
+            estoque_max: @json($produto->estoque_maximo),
+            prazo_rep: @json($produto->prazo_reposicao),
+            obs_prod: @json($produto->obs)
+        };
+    @else
+        window.__PROD_PRESET__ = null;
+    @endif
+</script>
+
+<style>
+    /* Escopo LOCAL: tudo começa em .cad_prod  */
+
+    .cad_prod {
+        /* variáveis locais (não poluem o site todo) */
+        --sc-accent: #0094B5;
+        --sc-accent-900: #077e97;
+        --sc-accent-12: rgba(0, 148, 181, .12);
+        --sc-accent-30: rgba(0, 148, 181, .30);
+        --sc-header-grad: linear-gradient(180deg, rgba(0, 148, 181, .09) 0%, rgba(0, 148, 181, .03) 100%);
+    }
+
+    /* Botões “zoom” (se usados nessa página) */
+    .cad_prod .btn-zoom {
+        background: #fff;
+        border-color: var(--sc-accent);
+        color: #000;
+        transition: background-color .15s, border-color .15s, box-shadow .15s;
+    }
+
+    .cad_prod .btn-zoom:hover,
+    .cad_prod .btn-zoom:focus {
+        background: var(--sc-accent);
+        border-color: var(--sc-accent);
+        color: #fff
+    }
+
+    .cad_prod .btn-zoom:active {
+        background: var(--sc-accent-900);
+        border-color: var(--sc-accent-900)
+    }
+
+    /* PAGE HEADER – escopo apenas aqui */
+    .cad_prod .page-header {
+        background: var(--sc-header-grad);
+        border: 1px solid #ecf3fa;
+        border-radius: 12px;
+        padding: 16px 20px 14px;
+        box-shadow: 0 2px 6px rgba(0, 0, 0, .03);
+        overflow: hidden;
+        position: relative;
+        /* não vira sticky globalmente */
+    }
+
+    .cad_prod .page-header__inner>* {
+        min-width: 0
+    }
+
+    .cad_prod .ph-icon {
+        display: none !important
+    }
+
+    .cad_prod .page-title {
+        font-size: clamp(1.25rem, 1rem + 1vw, 1.65rem);
+        font-weight: 800;
+        letter-spacing: .2px;
+        margin: 0 !important;
+        line-height: 1.15;
+        background: transparent !important;
+        padding: 0 !important;
+    }
+
+    .cad_prod .page-subtitle {
+        margin-top: .25rem;
+        color: #495057
+    }
+
+    .cad_prod .breadcrumb {
+        --bs-breadcrumb-divider: "/";
+        --bs-breadcrumb-divider-color: #adb5bd;
+        margin: .25rem 0 0;
+    }
+
+    .cad_prod .breadcrumb .breadcrumb-item a {
+        color: var(--sc-accent);
+        text-decoration: none
+    }
+
+    .cad_prod .breadcrumb .breadcrumb-item.active {
+        color: #6c757d
+    }
+
+    .cad_prod .breadcrumb .breadcrumb-item+.breadcrumb-item::before {
+        color: rgba(0, 0, 0, .35)
+    }
+
+    /* (Opcional) tornar sticky SOMENTE aqui */
+    @media (min-width:992px) {
+        .cad_prod .page-header {
+            position: sticky;
+            top: 12px;
+            z-index: 2
+        }
+    }
+
+    /* permite que as colunas encolham sem gerar overflow */
+    #fornecedoresWrapper .row>[class^="col"] {
+        min-width: 0;
+    }
+
+    /* Select2 ocupar 100% da coluna (se você usa Select2) */
+    .select2-container {
+        width: 100% !important;
+    }
+
+    .select2-selection__rendered {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+</style>

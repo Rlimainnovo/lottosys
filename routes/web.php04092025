@@ -1,0 +1,276 @@
+<?php
+
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Route;
+use App\Http\Controllers\supplyChain\SupplychainController;
+use App\Http\Controllers\vendas\NuvemFiscalController;
+use App\Http\Controllers\Supplychain\BensImobilizadosController; // NOVO
+
+
+/*
+|--------------------------------------------------------------------------
+| Público (antes do auth)
+|--------------------------------------------------------------------------
+*/
+
+Route::get('/', fn() => redirect()->route('login'));
+
+// Use UMA vez só. Ajustei para não registrar register/verify.
+Auth::routes(['register' => false, 'verify' => false]);
+
+/*
+|--------------------------------------------------------------------------
+| Nuvem Fiscal (ex.: webhooks/consultas). Se for sensível, mova p/ auth.
+|--------------------------------------------------------------------------
+*/
+Route::prefix('nuvemfiscal')
+    ->controller(NuvemFiscalController::class)
+    ->group(function () {
+        Route::get('cep/{cep}', 'consultarCep')->name('nuvemfiscal.cep');
+        Route::get('cnpj/{cnpj}', 'consultarCnpj')->name('nuvemfiscal.cnpj');
+
+        Route::post('nfe', 'emitirNfe')->name('nuvemfiscal.nfe.emitir');
+        Route::get('nfe/{id}', 'consultarNfe')->name('nuvemfiscal.nfe.consultar');
+        Route::get('nfe/{id}/xml', 'baixarXmlNfe')->name('nuvemfiscal.nfe.xml');
+        Route::get('nfe/{id}/pdf', 'baixarPdfNfe')->name('nuvemfiscal.nfe.pdf');
+    });
+
+/*
+|--------------------------------------------------------------------------
+| Área autenticada (admin + supplychain)
+|--------------------------------------------------------------------------
+*/
+Route::middleware('auth')->group(function () {
+
+  /*  Route::prefix('supplychain/bens-imobilizados')
+        ->name('supplychain.bens.')
+        ->group(function () {
+            Route::get('/',              [BensImobilizadosController::class, 'index'])->name('bens_imobilizados_index');
+            Route::get('/create',        [BensImobilizadosController::class, 'create'])->name('create');
+
+            Route::get('/datatable',     [BensImobilizadosController::class, 'datatable'])->name('datatable');
+            Route::post('/',             [BensImobilizadosController::class, 'store'])->name('store');
+
+            Route::get('/{id}',          [BensImobilizadosController::class, 'show'])->whereNumber('id')->name('show');
+            Route::get('/{id}/edit',     [BensImobilizadosController::class, 'edit'])->whereNumber('id')->name('edit');
+            Route::put('/{id}',          [BensImobilizadosController::class, 'update'])->whereNumber('id')->name('update');
+            Route::patch('/{id}/status', [BensImobilizadosController::class, 'toggleStatus'])->whereNumber('id')->name('toggle');
+            Route::delete('/{id}',       [BensImobilizadosController::class, 'destroy'])->whereNumber('id')->name('destroy');
+        });*/
+
+    /*
+    |----------------------------------------------------------------------
+    | Admin (mantive seu prefixo/nome)
+    |----------------------------------------------------------------------
+    */
+    Route::group(['as' => 'admin.', 'prefix' => 'admin'], function () {
+
+        // Dashboard
+        Route::get('dashboard', [App\Http\Controllers\Admin\DashboardController::class, 'index'])->name('dashboard');
+
+        // Users
+        Route::put('user/status/{id}', [App\Http\Controllers\Admin\UserController::class, 'status'])->name('user.status');
+        Route::resource('user', App\Http\Controllers\Admin\UserController::class);
+        Route::get('user/remove-image/{id}', [App\Http\Controllers\Admin\UserController::class, 'removeImage'])->name('user.removeImage');
+
+        // Roles
+        Route::resource('role', App\Http\Controllers\Admin\RoleController::class);
+
+        // Pages
+        Route::put('page/status/{id}', [App\Http\Controllers\Admin\PageController::class, 'status'])->name('page.status');
+        Route::resource('page', App\Http\Controllers\Admin\PageController::class);
+
+        // Tags
+        Route::put('tag/status/{id}', [App\Http\Controllers\Admin\TagController::class, 'status'])->name('tag.status');
+        Route::resource('tag', App\Http\Controllers\Admin\TagController::class);
+
+        // Blog
+        Route::put('blog/status/{id}', [App\Http\Controllers\Admin\BlogController::class, 'status'])->name('blog.status');
+        Route::resource('blog', App\Http\Controllers\Admin\BlogController::class);
+        Route::get('blog/remove-image/{id}', [App\Http\Controllers\Admin\BlogController::class, 'removeImage'])->name('blog.removeImage');
+
+        // (todos os seus Route::view ... mantidos)
+        Route::view('default-dashboard', 'dashboards.index')->name('default_dashboard');
+        Route::view('ecommerce-dashboard', 'dashboards.ecommerce_dashboard')->name('ecommerce_dashboard');
+        Route::view('online-course-dashboard', 'dashboards.online_course')->name('online_course_dashboard');
+        Route::view('crypto-dashboard', 'dashboards.crypto_dashboard')->name('crypto_dashboard');
+        Route::view('social-dashboard', 'dashboards.social_dashboard')->name('social_dashboard');
+        Route::view('nft-dashboard', 'dashboards.nft_dashboard')->name('nft_dashboard');
+        Route::view('school-management-dashboard', 'dashboards.school_management')->name('school_management_dashboard');
+        Route::view('pos-dashboard', 'dashboards.pos_dashboard')->name('pos_dashboard');
+        Route::view('crm-dashboard', 'dashboards.crm_dashboard')->name('crm_dashboard');
+        Route::view('analytics-dashboard', 'dashboards.analytics_dashboard')->name('analytics_dashboard');
+        Route::view('hr-dashboard', 'dashboards.hr_dashboard')->name('hr_dashboard');
+        Route::view('projects-dashboard', 'dashboards.projects_dashboard')->name('projects_dashboard');
+        Route::view('logistics-dashboard', 'dashboards.logistics_dashboard')->name('logistics_dashboard');
+
+        // ... (mantive todos os seus demais Route::view para widgets, tables, ui_kits, etc.)
+        // Para encurtar aqui, você pode manter exatamente como estavam.
+        Route::view('faq', 'faq')->name('faq');
+        Route::view('subscribed-user', 'subscribed_user')->name('subscribed_user');
+        Route::view('gallery', 'gallery.gallery')->name('gallery');
+        Route::view('blogs', 'blog.blog')->name('blogs');
+        Route::view('job-cards-view', 'jobs.job_cards_view')->name('job_cards_view');
+        Route::view('course-list', 'courses.course_list')->name('course_list');
+        Route::view('map-js', 'maps.map_js')->name('map_js');
+        Route::view('quill-editor', 'editors.quill_editor')->name('quill_editor');
+        Route::view('knowledgebase', 'knowledgebase')->name('knowledgebase');
+        Route::view('support-ticket', 'support_ticket')->name('support_ticket');
+        // (etc... igual ao seu arquivo original)
+    });
+
+    /*
+    |----------------------------------------------------------------------
+    | Supply Chain (agora protegido por auth)
+    |----------------------------------------------------------------------
+    */
+    Route::prefix('supplychain')
+        ->name('supplychain.')
+        ->controller(SupplychainController::class)
+        ->group(function () {
+
+            // Dashboard SupplyChain
+            Route::get('index', 'index')->name('index');
+            Route::get('painelprod_index', 'indexpainelprod')->name('painelprod_index');
+
+            // Bens Imobilizados
+          Route::get('bens_imobilizados_index', 'bens_imobilizados_index')->name('bens_imobilizados_index');
+            Route::get('bens_imobilizados_cad', 'bens_imobilizados_cad')->name('bens_imobilizados_cad');
+            Route::post('create_bensimobilizados', 'createBensImobilizados')->name('create_bensimobilizados');
+            Route::get('detalhes-bensimobilizados', 'DetalhesBensImobilizados')->name('detalhes_bensimobilizados');
+            Route::get('pegar_centro_custo', 'pegarCentroCusto')->name('pegar_centro_custo');
+            Route::get('edit-bens_imobilizados/{id}', 'editBendImobilizados')->name('edit_bens_imobilizados');
+            Route::post('update_bens_imobilizados', 'updateBensImobilizados')->name('update_bens_imobilizados');
+            Route::get('delete_bensimobilizados', 'deleteBensImobilizados')->name('delete_bensimobilizados'); // ideal: DELETE 
+
+            // Centro de Custo
+            Route::get('centro_custo_index', 'centro_custo_index')->name('centro_custo_index');
+            Route::get('centro_custo_cad', 'centro_custo_cad')->name('centro_custo_cad');
+            Route::any('filtro_centro_custo', 'filtro_centro_custo')->name('filtro_centro_custo');
+            Route::post('create_centrocusto', 'createCentroCusto')->name('create_centrocusto');
+            Route::get('edit-centrocusto/{id}', 'editCentroCusto')->name('edit_centro_custo');
+            Route::post('update_centro_custo', 'updateCentroCusto')->name('update_centro_custo');
+            Route::get('delete_centro_custo', 'deleteCentroCusto')->name('delete_centro_custo'); // ideal: DELETE
+
+            // Grupo de Bens
+            Route::get('grupo_bens_index', 'grupo_bens_index')->name('grupo_bens_index');
+            Route::get('grupo_bens_cad', 'grupo_bens_cad')->name('grupo_bens_cad');
+            Route::any('filtro_grupo_bens', 'filtro_grupo_bens')->name('filtro_grupo_bens');
+            Route::post('create_grupo_bens', 'createGrupoBens')->name('create_grupo_bens');
+            Route::get('edit-grupo_bens/{id}', 'editGrupoBens')->name('edit_grupo_bens');
+            Route::post('update_grupo_bens', 'updateGrupoBens')->name('update_grupo_bens');
+            Route::get('delete_grupo_bens', 'deleteGrupoBens')->name('delete_grupo_bens'); // ideal: DELETE
+
+            // Depósito
+            Route::get('deposito_index', 'deposito_index')->name('deposito_index');
+            Route::get('deposito_view_produtos/{id}', 'porDeposito')->name('deposito_view_produtos');
+
+            // ⚠️ Rota pedida: mantém o name EXATO "deposito_enderecos"
+            // Se o front envia via AJAX com PATCH, esta é a correta.
+            Route::patch('deposito_enderecos/{id}', 'updateEnderecoDeposito')->name('deposito_enderecos');
+            // Lista lançamentos do produto
+            Route::get('lancamentos-por-produto', 'lancamentosPorProduto')->name('lancamentos.por_produto');
+
+            // PATCH: altera galpão/rua/local de UM lançamento (endereco_id)
+            Route::patch('lancamentos/{id}/endereco', 'atualizarEnderecoLancamento')->name('lancamentos.atualizar_endereco');
+
+            // ✅ NOVA: aplicar endereço para TODOS os lançamentos do produto no depósito
+            Route::patch('lancamentos/endereco-por-produto', 'atualizarEnderecoPorProduto')
+                ->name('lancamentos.atualizar_endereco_produto');
+
+            Route::post('deposito_enderecos', 'storeEnderecoDeposito')->name('deposito_enderecos.store');
+
+
+
+            // PDV
+            Route::get('ponto_venda_index', 'indexPontoVenda')->name('ponto_venda_index');
+            Route::get('ponto_venda_cad', 'cadPontoVenda')->name('ponto_venda_cad');
+            Route::post('create_ponto_venda', 'createPontoVenda')->name('create_ponto_venda');
+            Route::get('detalhes_ponto_venda', 'DetalhesPontoVenda')->name('detalhes_ponto_venda');
+            Route::get('edit_ponto_venda/{id}', 'editPontoVenda')->name('edit_ponto_venda');
+            Route::post('update_ponto_venda', 'updatePontoVenda')->name('update_ponto_venda');
+            Route::get('view_ponto_venda', 'viewPontoVenda')->name('view_ponto_venda');
+            Route::get('delete_ponto_venda', 'deletePontoVenda')->name('delete_ponto_venda'); // ideal: DELETE
+            Route::get('apiterminal', 'getTerminal')->name('apiterminal');
+            Route::get('delete_terminais', 'deleteTerminais')->name('delete_terminais'); // ideal: DELETE
+
+            // Fornecedores
+            Route::get('fornecedores_index', 'indexFornecedores')->name('fornecedores_index');
+            Route::get('fornecedores_cad', 'cadFornecedores')->name('fornecedores_cad');
+            Route::post('create_fornecedores', 'createFornecedores')->name('create_fornecedores');
+            Route::get('detalhes_fornecedores', 'DetalhesFornecedores')->name('detalhes_fornecedores');
+            Route::get('edit_fornecedores/{id}', 'editFornecedores')->name('edit_fornecedores');
+            Route::post('update_fornecedores', 'updateFornecedores')->name('update_fornecedores');
+            Route::get('view_fornecedores/{id}', 'viewFornecedores')->name('view_fornecedores');
+            Route::get('delete_fornecedores', 'deleteFornecedores')->name('delete_fornecedores'); // ideal: DELETE
+            Route::get('pegar_uf_cidade', 'pegarUfEstado')->name('pegar_uf_cidade');
+
+            // Transportadora
+            Route::get('transportadora_index', 'indexTransportadora')->name('transportadora_index');
+            Route::get('transportadora_cad', 'cadTransportadora')->name('transportadora_cad');
+            Route::post('create_transportadora', 'createTransportadora')->name('create_transportadora');
+            Route::get('detalhes_transportadora', 'DetalhesTransportadora')->name('detalhes_transportadora');
+            Route::get('edit_transportadora/{id}', 'editTransportadora')->name('edit_transportadora');
+            Route::post('update_transportadora', 'updateTransportadora')->name('update_transportadora');
+            Route::get('delete_transportadora', 'deleteTransportadora')->name('delete_transportadora'); // ideal: DELETE
+
+            // Produtos
+            Route::get('produtos_index', 'indexProdutos')->name('produtos_index');
+            Route::get('produtos_cad', 'cadProdutos')->name('produtos_cad');
+            Route::post('create_produtos', 'createProdutos')->name('create_produtos');
+            Route::get('detalhes_produtos', 'DetalhesProdutos')->name('detalhes_produtos');
+            Route::get('edit_produtos/{id}', 'editProdutos')->name('edit_produtos');
+            Route::post('update_produtos', 'updateProdutos')->name('update_produtos');
+            Route::get('view_produtos/{id}', 'viewProdutos')->name('view_produtos');
+            Route::get('delete_produtos', 'deleteProdutos')->name('delete_produtos'); // ideal: DELETE
+            Route::get('pegar_fornecedor', 'pegarFornecedor')->name('pegar_fornecedor');
+
+            // Pedido de Compra
+            Route::get('pedidocompra_index', 'indexPedidoCompra')->name('pedidocompra_index');
+            Route::get('index_bosta', 'aquibosta')->name('index_bosta'); // (sugiro renomear depois)
+            Route::get('pedidocompra_cad', 'cadPedidoCompra')->name('pedidocompra_cad');
+            Route::post('create_pedidocompra', 'createPedidoCompra')->name('create_pedidocompra');
+            Route::get('detalhes_pedidocompra', 'DetalhesPedidoCompra')->name('detalhes_pedidocompra');
+            Route::get('edit_pedidocompra/{id}', 'editPedidoCompra')->name('edit_pedidocompra');
+            Route::post('update_pedidocompra', 'updatePedidoCompra')->name('update_pedidocompra');
+            Route::get('view_pedidocompra/{id}', 'viewPedidoCompra')->name('view_pedidocompra');
+            Route::get('delete_pedidocompra', 'deletePedidoCompra')->name('delete_pedidocompra'); // ideal: DELETE
+            Route::get('updateStatusPedidoCompra', 'updateStatusPedidoCompra')->name('updateStatusPedidoCompra'); // ideal: PATCH
+
+            // Movimentação de Entrada
+            Route::get('read-xml', 'readXml')->name('readXml');
+            Route::get('entradamercadoria_index', 'indexEntradaMercadoria')->name('entradamercadoria_index');
+            Route::get('entradamercadoria_cad', 'cadEntradaMercadoria')->name('entradamercadoria_cad');
+            Route::post('create_entradamercadoria', 'createEntradaMercadoria')->name('create_entradamercadoria');
+            Route::any('detalhes_entradamercadoria', 'DetalhesEntradaMercadoria')->name('detalhes_entradamercadoria');
+            Route::get('edit_entradamercadoria/{id}', 'editEntradaMercadoria')->name('edit_entradamercadoria');
+            Route::post('update_entradamercadoria', 'updateEntradaMercadoria')->name('update_entradamercadoria');
+            Route::get('view_entradamercadoria/{id}', 'viewEntradaMercadoria')->name('view_entradamercadoria');
+            Route::get('delete_entradamercadoria', 'deleteEntradaMercadoria')->name('delete_entradamercadoria'); // ideal: DELETE
+            Route::any('detalhes_entradamercadoriamanual', 'DetalhesEntradaMercadoriaManual')->name('detalhes_entradamercadoriamanual');
+
+            // Pedido de Saída
+            Route::get('pedidosaida_index', 'indexpedidosaida')->name('pedidosaida_index');
+            Route::get('pedidosaida_cad', 'cadpedidosaida')->name('pedidosaida_cad');
+            Route::post('create_pedidosaida', 'createpedidosaida')->name('create_pedidosaida');
+            Route::get('detalhes_pedidosaida', 'Detalhespedidosaida')->name('detalhes_pedidosaida');
+            Route::get('edit_pedidosaida/{id}', 'editpedidosaida')->name('edit_pedidosaida');
+            Route::post('update_pedidosaida', 'updatepedidosaida')->name('update_pedidosaida');
+            Route::get('view_pedidosaida/{id}', 'viewpedidosaida')->name('view_pedidosaida');
+            Route::get('delete_pedidosaida', 'deletepedidosaida')->name('delete_pedidosaida'); // ideal: DELETE
+            Route::get('updateStatuspedidosaida', 'updateStatuspedidosaida')->name('updateStatuspedidosaida'); // ideal: PATCH
+
+            Route::get('pegar_pdv', 'pegar_pdv')->name('pegar_pdv');
+
+            // Produção / Estoque
+            Route::get('verificar-estoque-pedido/{id}', 'verificarEstoquePedido')->name('verificar_estoque_pedido');
+            Route::post('aprovar-pedido/{id}', 'aprovarPedido')->name('aprovar_pedido');
+            Route::get('checklist-producao/{id}', 'mostrarChecklist')->name('checklist_producao');
+            Route::post('salvar-checklist', 'salvarChecklist')->name('salvar_checklist');
+
+            // OS / Logística / Visualização
+            Route::get('pedidosaida_ordemservico/{id}', 'Ordempedidosaida')->name('pedidosaida_ordemservico');
+            Route::get('pedidosaida_logistica/{id}', 'aprovarLogistica')->name('pedidosaida_logistica');
+            Route::get('pedidosaida_visu/{id}', 'showPedidoSaida')->name('pedidosaida_visu');
+        });
+});

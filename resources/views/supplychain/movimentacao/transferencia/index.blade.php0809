@@ -1,0 +1,217 @@
+<div class="container-fluid">
+
+    {{-- FILTRO --}}
+    <div class="card mb-3">
+        <div class="card-body">
+            <h5 class="mb-3">Transferência de Produtos</h5>
+
+            <div class="row g-3 align-items-end">
+                <div class="col-md-5">
+                    <label class="form-label">Buscar Produto (SKU, Nome ou Apelido)</label>
+                    <div class="position-relative autocomplete-wrapper">
+                        <input type="text" id="busca_produto" class="form-control"
+                            placeholder="Digite para pesquisar...">
+                        <input type="hidden" id="produto_id">
+                        {{-- dropdown de autocomplete será injetado aqui pelo JS --}}
+                    </div>
+                    <small id="produto_info" class="text-muted d-none">Selecionado: <span class="badge bg-primary"
+                            id="produto_rotulo"></span></small>
+                </div>
+
+                <div class="col-md-2">
+                    <label class="form-label">Data Início</label>
+                    <input type="date" id="dt_ini" class="form-control">
+                </div>
+
+                <div class="col-md-2">
+                    <label class="form-label">Data Fim</label>
+                    <input type="date" id="dt_fim" class="form-control">
+                </div>
+
+                <div class="col-md-3">
+                    <button id="btn_buscar" class="btn btn-primary w-100">Buscar</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    {{-- RESUMO --}}
+    <div class="card mb-3 d-none" id="card_resumo">
+
+        {{-- IMAGEM DO PRODUTO --}}
+        <div class="mb-3 text-center" id="produto_imagem_wrapper" style="display:none;">
+            <h6 class="mb-2">Imagem do Produto</h6>
+            <img id="produto_imagem" src="" alt="Imagem do Produto" class="img-fluid rounded shadow-sm"
+                style="max-height:200px;">
+        </div>
+        <div class="card-body">
+            <h6 class="mb-2">Resumo por Endereço (Depósito → Galpão → Rua → Local)</h6>
+
+            <!-- Botão para abrir a modal -->
+            <div class="d-flex mb-3">
+                <button id="btn_open_modal" class="btn btn-success" data-bs-toggle="modal"
+                    data-bs-target="#modal_transferencia" disabled>
+                    Efetivar Transferência
+                </button>
+            </div>
+
+            <div class="table-responsive mb-3">
+                <table class="table table-sm table-striped align-middle" id="tbl_resumo">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Depósito</th>
+                            <th>Galpão</th>
+                            <th>Rua</th>
+                            <th>Local</th>
+                            <th class="text-end">Físico</th>
+                            <th class="text-end">Reservado</th>
+                            <th class="text-end">Disponível</th>
+                            <th class="text-center">Selecionar Origem</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {{-- linhas injetadas via JS. Ex.: botão com class="btn btn-sm btn-outline-primary sel-origem" data-end="ID" --}}
+                    </tbody>
+                </table>
+            </div>
+
+            <h6 class="mb-2">Totais por Depósito</h6>
+            <div class="table-responsive">
+                <table class="table table-sm table-bordered" id="tbl_totais">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Depósito</th>
+                            <th class="text-end">Físico</th>
+                            <th class="text-end">Reservado</th>
+                            <th class="text-end">Disponível</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {{-- somatórios injetados via JS --}}
+                    </tbody>
+                </table>
+            </div>
+
+            <h6 class="mb-2 mt-3">Histórico de Movimentação (por hora)</h6>
+            <div class="table-responsive">
+                <table class="table table-sm table-striped align-middle" id="tbl_hist">
+                    <thead class="table-light">
+                        <tr>
+                            <th style="width:140px">Data</th>
+                            <th>Operação</th>
+                            <th>Depósito</th>
+                            <th>Galpão</th>
+                            <th>Rua</th>
+                            <th>Local</th>
+                            <th class="text-end">Entrada</th>
+                            <th class="text-end">Saída</th>
+                            <th class="text-end">Saldo</th>
+                        </tr>
+                    </thead>
+                    <tbody></tbody>
+                </table>
+            </div>
+        </div>
+    </div>{{-- TRANSFERÊNCIA --}}
+
+
+    {{-- MODAL: Efetivar Transferência --}}
+    <div class="modal fade" id="modal_transferencia" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Efetivar Transferência</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+                </div>
+
+                <div class="modal-body">
+                    <div class="row g-3">
+                        {{-- ORIGEM --}}
+                        <div class="col-md-6">
+                            <div class="border rounded p-3 h-100">
+                                <h6 class="mb-2">Origem</h6>
+                                <div class="row g-2">
+                                    <div class="col-12">
+                                        <label class="form-label">Depósito</label>
+                                        <select id="dep_origem" class="form-select">
+                                            <option value="">Selecione...</option>
+                                        </select>
+                                    </div>
+
+                                    <div class="col-12">
+                                        <label class="form-label">Galpão</label>
+                                        <select id="galpao_origem" class="form-select">
+                                            <option value="">Selecione o depósito...</option>
+                                        </select>
+                                    </div>
+
+                                    <div class="col-12">
+                                        <label class="form-label">Local (Rua / Local)</label>
+                                        <select id="end_origem" class="form-select">
+                                            <option value="">Selecione o galpão...</option>
+                                        </select>
+                                        <small class="text-muted">Origem requer um local (para dar saída).</small>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        {{-- DESTINO --}}
+                        <div class="col-md-6">
+                            <div class="border rounded p-3 h-100">
+                                <h6 class="mb-2">Destino</h6>
+                                <div class="row g-2">
+                                    <div class="col-12">
+                                        <label class="form-label">Depósito</label>
+                                        <select id="dep_destino" class="form-select">
+                                            <option value="">Selecione...</option>
+                                        </select>
+                                    </div>
+
+                                    <div class="col-12">
+                                        <label class="form-label">Galpão</label>
+                                        <select id="galpao_destino" class="form-select">
+                                            <option value="">Selecione o depósito...</option>
+                                        </select>
+                                    </div>
+
+                                    <div class="col-12">
+                                        <label class="form-label">Local (Rua / Local) <span
+                                                class="text-muted">(opcional)</span></label>
+                                        <select id="end_destino" class="form-select">
+                                            <option value="">(opcional) Se vazio, usaremos/criaremos o local
+                                                "GERAL".</option>
+                                        </select>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="row g-3 mt-3">
+                        <div class="col-md-3">
+                            <label class="form-label">Quantidade</label>
+                            <input type="number" step="0.001" min="0" id="qtd" class="form-control"
+                                placeholder="0,000">
+                        </div>
+
+                        <div class="col-md-9">
+                            <label class="form-label">Motivo Transferência <span class="text-danger">*</span></label>
+                            <select id="motivo_transfer" class="form-select" required>
+                                <option value="">Selecione...</option>
+                                <option>Saída para teste e Manutenção</option>
+                                <option>Saída para Manutenção Interna de VLT</option>
+                                <option>Retorno pós teste ou Manutenção</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="modal-footer">
+                    <button id="btn_limpar" class="btn btn-outline-secondary">Limpar</button>
+                    <button class="btn btn-light" data-bs-dismiss="modal">Fechar</button>
+                    <button id="btn_transferir" class="btn btn-success">Transferir</button>
+                </div>
+            </div>
+        </div>
+    </div>

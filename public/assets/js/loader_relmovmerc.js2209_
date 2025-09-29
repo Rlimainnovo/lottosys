@@ -1,0 +1,45 @@
+(function () {
+    "use strict";
+    const SPINNER_HTML = `
+      <div class="d-flex align-items-center justify-content-center py-5">
+        <div class="spinner-border me-2" role="status" aria-hidden="true"></div>
+        <span>Carregando relatório...</span>
+      </div>`;
+    async function loadMovimentacao() {
+        const cont = document.getElementById('retorno_movmerc');
+        if (!cont) return;
+        cont.innerHTML = SPINNER_HTML;
+        try {
+            const url = (window.SC_ROUTES && window.SC_ROUTES.mov && window.SC_ROUTES.mov.index);
+            if (!url) throw new Error('Rota sc.mov.index não definida');
+            const resp = await fetch(url, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+            if (!resp.ok) throw new Error('Falha ao carregar a view');
+            const html = await resp.text();
+            cont.innerHTML = html;
+            if (!(window.MOV && typeof window.MOV.init === 'function')) {
+                await ensureMovJsLoaded((window.SC_ASSETS && window.SC_ASSETS.relMovJs) || '/assets/js/rel_movimerc.js');
+            }
+            window.MOV.init();
+        } catch (err) {
+            console.error(err);
+            cont.innerHTML = '<div class="alert alert-danger">Não foi possível carregar o relatório.</div>';
+        }
+    }
+    function ensureMovJsLoaded(src) {
+        return new Promise((resolve, reject) => {
+            if (window.MOV && typeof window.MOV.init === 'function') return resolve();
+            const s = document.createElement('script');
+            s.src = src;
+            s.onload = () => resolve();
+            s.onerror = () => reject(new Error('Falha ao carregar movimentacao.js'));
+            document.body.appendChild(s);
+        });
+    }
+    document.addEventListener('shown.bs.tab', function (e) {
+        if (e.target && e.target.id === 'rel-movmerc-tab') {
+            loadMovimentacao();
+        }
+    });
+    const relTab = document.getElementById('rel-movmerc-tab');
+    relTab && relTab.addEventListener('click', function () { /* lazy load apenas ao clicar */ });
+})();

@@ -1,0 +1,812 @@
+/* global $, window, document */
+; (function () {
+    "use strict";
+
+    // ===============================
+    // CONFIG (preenchida no Blade)
+    // ===============================
+    const R = window.SC_ROUTES || {};
+    const URL_INDEX = R.entradaIndex || '/supplychain/entrada_mercadorias';
+    const URL_CREATE = R.entradaCreate || '/supplychain/entrada_mercadorias/create';
+    const URL_PEDIDO_ITENS = R.entradaPedidoItens || null;
+    const URL_GALPOES_DEP = R.galpoesPorDeposito || null; // '/.../__ID__'
+    const URL_LOCAIS_GALP = R.locaisPorGalpao || null;     // '/.../__ID__'
+    const URL_DEPOSITOS_JS = R.depositosJson || null;
+    const URL_STORE = R.entradaStore || '/supplychain/entrada_mercadorias/store';
+    const URL_APROVAR_TPL = R.entradaAprovar || '/supplychain/entrada_mercadorias/__ID__/aprovar';
+
+    // Select2 AJAX
+    const URL_FORN_SEL2 = R.fornecedoresSelect2 || null; // GET ?q=
+    const URL_PROD_SEL2 = R.produtosSelect2 || null;     // GET ?q=
+
+    const CSRF_TOKEN = (document.querySelector('meta[name="csrf-token"]') || {}).content || '';
+
+    // ===============================
+    // SELECTORS fixos
+    // ===============================
+    const TAB_BTN_SEL = '#entradas-merc-tab';
+    const PANE_SEL = '#entrada_mercadorias';
+    const TARGET_SEL = '#retorno_entrada_mercadorias';
+    const TABLE_SEL = '#index_entradaMerc';
+
+    const FORM_SEL = '#formEntrada';
+    const MODO_SEL = '#entrada_modo';
+    const BOX_XML = '#box-xml';
+
+    // seção manual COM pedido
+    const SEC_PEDIDO = '#section-manual-pedido';
+    const SEL_PEDIDO = '#pedido_compra_id';
+    const PED_HEADER = '#pedido_header';
+    const BOX_META = '#box-meta';
+    const ST_STATUS = '#status_conferencia';
+    const INP_USER = '#conferido_por';
+    const BOX_RESUMO = '#box-resumo';
+    const TBODY_RESUMO = '#tbodyResumo';
+    const BOX_ITENS = '#box-itens';
+    const TBODY_ITENS = '#tbodyItens';
+
+    // seção manual SEM pedido
+    const SEC_SEM_PED = '#section-manual-sem-pedido';
+    const FORN_SP_SEL = '#fornecedor_id_sp';
+    const SP_PROD_SEL = '#sp_produto_sel';
+    const SP_QTD_SEL = '#sp_qtd_sel';
+    const SP_VLU_SEL = '#sp_vl_sel';
+    const SP_TBODY = '#sp_tbodyItens';
+
+    // cabeçalho endereçamento (sem pedido)
+    const SP_DEP_HDR = '#sp_dep_sel';
+    const SP_GALP_HDR = '#sp_galp_sel';
+    const SP_LOCAL_HDR = '#sp_local_sel';
+
+    // ===============================
+    // STATE
+    // ===============================
+    let carregadoIndex = false;
+    let depsCache = [];
+
+    // ===============================
+    // HELPERS
+    // ===============================
+    const scRouteAprovar = (id) => (URL_APROVAR_TPL || '').replace('__ID__', String(id));
+
+    function showLoader() {
+        const $t = $(TARGET_SEL);
+        if (!$t.find('.sc-loading').length) {
+            $t.html(
+                '<div class="sc-loading py-5 text-center">' +
+                '<div class="spinner-border" role="status"></div>' +
+                '<div class="mt-2">Carregando…</div>' +
+                '</div>'
+            );
+        }
+    }
+    function destroyDataTableIfAny() {
+        try { if ($.fn.DataTable && $.fn.DataTable.isDataTable(TABLE_SEL)) $(TABLE_SEL).DataTable().destroy(); }
+        catch (_) { }
+    }
+    function initDataTable() {
+        if (!$(TABLE_SEL).length) return;
+        destroyDataTableIfAny();
+        $(TABLE_SEL).DataTable({
+            columnDefs: [
+                { targets: [0, 1, 2, 3, 4, 5, 6, 7], className: 'dt-body-left' },
+                { orderable: false, render: $.fn.dataTable.render && $.fn.dataTable.render.select ? $.fn.dataTable.render.select() : undefined }
+            ],
+            order: [[0, "desc"]],
+            scrollY: 500,
+            scrollCollapse: true,
+            searchable: true,
+            pageLength: 30,
+            responsive: false,
+            lengthMenu: [10, 15, 20, 25, 30, 50],
+            details: false,
+            autoWidth: false,
+            layout: {
+                topStart: {
+                    buttons: [
+                        { extend: "csv", className: "btn btn-outline-primary", title: 'Relatório Entrada de Mercadorias', exportOptions: { columns: [0, 1, 2, 3, 4, 5, 6, 7] } },
+                        { extend: "excel", className: "btn btn-outline-primary", title: 'Relatório Entrada de Mercadorias', exportOptions: { columns: [0, 1, 2, 3, 4, 5, 6, 7] } },
+                        { extend: "print", className: "btn btn-outline-primary", title: 'Relatório Entrada de Mercadorias' }
+                    ]
+                },
+                topEnd: { search: { placeholder: "Pesquisar..." } }
+            },
+            headerCallback: function (thead) { $(thead).find('th').addClass('sc-thead-fix'); },
+            language: {
+                search: "",
+                lengthMenu: "_MENU_ por página",
+                info: "Mostrando _START_ a _END_ de _TOTAL_ registros",
+                infoEmpty: "Sem registros",
+                zeroRecords: "Nenhum registro encontrado",
+                paginate: { previous: "Anterior", next: "Próximo" }
+            }
+        });
+    }
+    function loadIntoTarget(url, onReady) {
+        showLoader();
+        $.get(url)
+            .done(function (html) { $(TARGET_SEL).html(html); if (typeof onReady === 'function') onReady(); })
+            .fail(function () { $(TARGET_SEL).html('<div class="alert alert-danger m-3">Não foi possível carregar a página. Tente novamente.</div>'); });
+    }
+    function loadEntradaIndex(force = false) {
+        if (carregadoIndex && !force) return;
+        loadIntoTarget(URL_INDEX, function () { initDataTable(); carregadoIndex = true; });
+    }
+    function loadEntradaCreate() {
+        destroyDataTableIfAny();
+        carregadoIndex = false;
+        loadIntoTarget(URL_CREATE, function () { bootCreatePage(); });
+    }
+
+    // EXPOSE navegação
+    window.CadEntradaMerc = function () { try { localStorage.removeItem('entradaDraft'); } catch (_) { } loadEntradaCreate(); };
+    window.VoltarEntradaMerc = function () { loadEntradaIndex(true); };
+
+    // UX helpers
+    function lockBtn(btn, locked = true, txt = 'Processando...') {
+        if (!btn) return;
+        btn.dataset._oldHtml = btn.dataset._oldHtml || btn.innerHTML;
+        btn.disabled = !!locked;
+        btn.innerHTML = locked ? `<span class="spinner-border spinner-border-sm me-2"></span>${txt}` : btn.dataset._oldHtml;
+    }
+    function clearFieldErrors($form) {
+        $form.find('.is-invalid').removeClass('is-invalid');
+        $form.find('.invalid-feedback.sc').remove();
+    }
+    function applyFieldErrors($form, errors) {
+        Object.keys(errors || {}).forEach(name => {
+            const msgs = errors[name];
+            let $fields = $form.find(`[name="${name}"]`);
+            if (!$fields.length && name.includes('.')) {
+                const base = name.split('.')[0];
+                $fields = $form.find(`[name^="${base}["]`);
+            }
+            if (!$fields.length) return;
+            $fields.each(function () {
+                const $f = $(this);
+                $f.addClass('is-invalid');
+                const fb = document.createElement('div');
+                fb.className = 'invalid-feedback sc';
+                fb.textContent = Array.isArray(msgs) ? msgs[0] : String(msgs);
+                if ($f.next('.invalid-feedback.sc').length === 0) $f.after(fb);
+            });
+        });
+    }
+    function toastOk(msg = 'Operação realizada com sucesso!') { if (window.Swal) Swal.fire({ icon: 'success', title: 'Sucesso', text: msg, timer: 1800, showConfirmButton: false }); else alert(msg); }
+    function toastErro(msg = 'Ocorreu um erro.') { if (window.Swal) Swal.fire({ icon: 'error', title: 'Erro', text: msg }); else alert(msg); }
+
+    // Soma todos os inputs do resumo e atualiza o hidden #qtd_nota_manual
+    function setQtdNotaManualTotal($scope) {
+        const $root = $scope && $scope.length ? $scope : $(document);
+        let totalNota = 0;
+        const $resumos = $root.find('.resumo-lancar');
+        if ($resumos.length) {
+            $resumos.each(function () {
+                const v = parseFloat(String($(this).val() || '').replace(',', '.'));
+                if (!isNaN(v)) totalNota += v;
+            });
+        }
+        const $hidden = $('#qtd_nota_manual');
+        if ($hidden.length) $hidden.val(String(totalNota));
+        return totalNota;
+    }
+
+    // ===============================
+    // PLACEHOLDER "Sem registros" (sem pedido)
+    // ===============================
+    function ensureSpEmptyRow() {
+        const tbody = document.querySelector(SP_TBODY);
+        if (!tbody) return;
+        let row = document.getElementById('sp_emptyRow');
+        if (!row) {
+            row = document.createElement('tr');
+            row.id = 'sp_emptyRow';
+            row.innerHTML = `
+        <td colspan="8" class="text-center text-muted py-4">
+          Nenhum item adicionado. Use o formulário acima e clique em <strong>Adicionar</strong>.
+        </td>`;
+            tbody.appendChild(row);
+        }
+        updateSpEmptyState();
+    }
+    function updateSpEmptyState() {
+        const hasItems = document.querySelectorAll(`${SP_TBODY} tr[data-row="item"]`).length > 0;
+        const empty = document.getElementById('sp_emptyRow');
+        if (empty) empty.style.display = hasItems ? 'none' : '';
+    }
+    window.spRemoveRow = function (btn) {
+        const tr = btn.closest('tr');
+        if (tr) tr.remove();
+        updateSpEmptyState();
+    };
+
+    // ===============================
+    // STORE (Salvar)
+    // ===============================
+    window.entrada_mercadoriasStore = function (btn) {
+        const $form = $(FORM_SEL);
+        if (!$form.length) return;
+
+        clearFieldErrors($form);
+
+        const modo = $(MODO_SEL).val();          // manual | manual_sem_pedido | xml
+        const pedidoId = $(SEL_PEDIDO).val() || '';
+
+        if (!modo) { $(MODO_SEL).addClass('is-invalid').focus(); toastErro('Selecione o modo de inclusão.'); return; }
+        if (modo === 'manual' && !pedidoId) { $(SEL_PEDIDO).addClass('is-invalid').focus(); toastErro('Selecione o Pedido de Compra.'); return; }
+        if (modo === 'manual_sem_pedido') {
+            const forn = $(FORN_SP_SEL).val();
+            if (!forn) { $(FORN_SP_SEL).addClass('is-invalid').focus(); toastErro('Selecione o Fornecedor.'); return; }
+            if (!document.querySelectorAll(`${SP_TBODY} tr[data-row="item"]`).length) {
+                toastErro('Adicione pelo menos um produto.'); return;
+            }
+        }
+
+        lockBtn(btn, true, 'Salvando...');
+        const totalNota = setQtdNotaManualTotal($form);
+
+        const formData = new FormData($form[0]);
+        formData.set('entrada_modo', modo);
+        if (modo === 'manual') formData.set('pedido_compra_id', pedidoId);
+        formData.set('qtd_nota_manual', String(totalNota));
+        formData.set('fornecedor_id', (modo === 'manual_sem_pedido'
+            ? ($(FORN_SP_SEL).val() || '')
+            : ($('#fornecedor_id').val() || '')));
+
+        fetch(URL_STORE, {
+            method: 'POST',
+            headers: { 'X-CSRF-TOKEN': CSRF_TOKEN, 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+            body: formData
+        })
+            .then(async r => {
+                if (r.status === 422) { const j = await r.json(); applyFieldErrors($form, j.errors || {}); throw new Error('Validação'); }
+                if (!r.ok) throw new Error('HTTP ' + r.status);
+                return r.json();
+            })
+            .then(resp => { resp.ok ? (toastOk(resp.message || 'Entrada salva!'), VoltarEntradaMerc()) : toastErro(resp.message || 'Erro ao salvar.'); })
+            .catch(err => { if (err.message !== 'Validação') toastErro(err.message); })
+            .finally(() => lockBtn(btn, false));
+    };
+
+    // ===============================
+    // APROVAR (onclick/AJAX)
+    // ===============================
+    function updateRowAsApproved(entradaId, message) {
+        const hasDT = $.fn.DataTable && $.fn.DataTable.isDataTable(TABLE_SEL);
+        if (hasDT) {
+            const dt = $(TABLE_SEL).DataTable();
+            const row = dt.row('#entrada-row-' + entradaId);
+            if (row.node()) {
+                const data = row.data();
+                data[8] = '<span class="badge bg-success">Aprovado</span>';
+                const tmp = document.createElement('div');
+                tmp.innerHTML = data[9];
+                tmp.querySelectorAll('button').forEach(b => { if (/\bAprovar\b/i.test(b.textContent)) b.remove(); });
+                tmp.insertAdjacentHTML('beforeend', '<span class="badge bg-success ms-1">Aprovado</span>');
+                data[9] = tmp.innerHTML;
+                row.data(data).invalidate().draw(false);
+                if (message) toastOk(message);
+                return true;
+            }
+        }
+        const tr = document.getElementById('entrada-row-' + entradaId);
+        if (tr) {
+            const tds = tr.querySelectorAll('td');
+            if (tds[8]) tds[8].innerHTML = '<span class="badge bg-success">Aprovado</span>';
+            if (tds[9]) {
+                tds[9].querySelectorAll('button').forEach(b => { if (/\bAprovar\b/i.test(b.textContent)) b.remove(); });
+                tds[9].insertAdjacentHTML('beforeend', '<span class="badge bg-success ms-1">Aprovado</span>');
+            }
+            if (message) toastOk(message);
+            return true;
+        }
+        if (message) toastOk(message);
+        return false;
+    }
+
+    window.aprovarEntrada = function (btn, entradaId) {
+        if (!entradaId) return;
+        if (!confirm('Confirmar aprovação desta entrada?')) return;
+
+        lockBtn(btn, true, 'Aprovando...');
+
+        fetch(scRouteAprovar(entradaId), {
+            method: 'POST',
+            headers: { 'X-CSRF-TOKEN': CSRF_TOKEN, 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
+        })
+            .then(async r => {
+                let data = null; try { data = await r.json(); } catch (e) { }
+                if (!r.ok) { const msg = (data && (data.message || data.error)) || ('HTTP ' + r.status); throw new Error(msg); }
+                return data || { ok: true, message: 'Entrada aprovada.' };
+            })
+            .then(data => {
+                if (data.ok === false) throw new Error(data.message || 'Falha ao aprovar.');
+                const applied = updateRowAsApproved(entradaId, data.message || 'Entrada aprovada e lançada no estoque.');
+                setTimeout(() => { destroyDataTableIfAny(); loadEntradaIndex(true); }, applied ? 300 : 0);
+            })
+            .catch(err => { toastErro(err.message || 'Erro ao aprovar.'); })
+            .finally(() => { if (btn && document.body.contains(btn)) lockBtn(btn, false); });
+    };
+
+    // ===============================
+    // CREATE PAGE
+    // ===============================
+    async function bootCreatePage() {
+        const $form = $(FORM_SEL);
+        if (!$form.length) return;
+
+        // Select2 AJAX (sem pedido)
+        if ($.fn.select2) {
+            if (URL_FORN_SEL2) {
+                $(FORN_SP_SEL).select2({
+                    theme: 'bootstrap-5',
+                    placeholder: 'Selecione o fornecedor…',
+                    allowClear: true,
+                    ajax: { url: URL_FORN_SEL2, dataType: 'json', delay: 250, data: p => ({ q: p.term }), processResults: d => ({ results: d }) },
+                    width: '100%',
+                    dropdownParent: $(SEC_SEM_PED)
+                });
+            }
+            if (URL_PROD_SEL2) {
+                $(SP_PROD_SEL).select2({
+                    theme: 'bootstrap-5',
+                    placeholder: 'Selecione o produto…',
+                    allowClear: true,
+                    ajax: { url: URL_PROD_SEL2, dataType: 'json', delay: 250, data: p => ({ q: p.term }), processResults: d => ({ results: d }) },
+                    width: '100%',
+                    dropdownParent: $(SEC_SEM_PED)
+                });
+            }
+        }
+
+        // partes do fluxo COM pedido
+        const $modoSel = $(MODO_SEL);
+        const $secPedido = $(SEC_PEDIDO);
+        const $selPedido = $(SEL_PEDIDO);
+        const $pedHeader = $(PED_HEADER);
+        const $boxMeta = $(BOX_META);
+        const $stStatus = $(ST_STATUS);
+        const $inpUser = $(INP_USER);
+        const $boxResumo = $(BOX_RESUMO);
+        const $tbodyResumo = $(TBODY_RESUMO);
+        const $boxItens = $(BOX_ITENS);
+        const $tbodyItens = $(TBODY_ITENS);
+
+        // partes do fluxo SEM pedido
+        const $secSemPed = $(SEC_SEM_PED);
+
+        // Depósitos vindos do Blade / fallback
+        try {
+            const SD = window.SC_DATA || {};
+            depsCache = Array.isArray(SD.depositos) ? SD.depositos : [];
+            if ($inpUser.length && SD.userName) $inpUser.val(SD.userName);
+        } catch (_) { depsCache = []; }
+        if (!depsCache.length && URL_DEPOSITOS_JS) {
+            try { const j = await fetch(URL_DEPOSITOS_JS).then(r => r.json()); depsCache = j.depositos || []; } catch (_) { }
+        }
+        const depOptionsHtml = depsCache.map(d => `<option value="${d.id}">${d.nome}</option>`).join('');
+
+        // Helpers cascata
+        const fetchGalpoes = async (depId) => {
+            if (!URL_GALPOES_DEP || !depId) return [];
+            const url = URL_GALPOES_DEP.replace('__ID__', depId);
+            try { const j = await fetch(url).then(r => r.json()); return j.galpoes || []; } catch (_) { return []; }
+        };
+        const fetchLocais = async (galpId) => {
+            if (!URL_LOCAIS_GALP || !galpId) return [];
+            const url = URL_LOCAIS_GALP.replace('__ID__', galpId);
+            try { const j = await fetch(url).then(r => r.json()); return j.locais || []; } catch (_) { return []; }
+        };
+
+        function toggleModo() {
+            const v = ($modoSel.val() || 'manual');
+
+            $secPedido.toggle(v === 'manual');
+            $secSemPed.toggle(v === 'manual_sem_pedido');
+            $(BOX_XML).toggle(v === 'xml');
+
+            // sair do fluxo com pedido
+            if (v !== 'manual') {
+                $selPedido.val('').trigger('change');
+                $pedHeader.hide().empty();
+                $boxMeta.hide();
+                $boxResumo.hide(); $tbodyResumo.empty();
+                $boxItens.hide(); $tbodyItens.empty();
+            }
+            // sair do fluxo sem pedido -> limpar e repor placeholder
+            if (v !== 'manual_sem_pedido') {
+                $(FORN_SP_SEL).removeClass('is-invalid').val('').trigger('change');
+                $(SP_PROD_SEL).val('').trigger('change');
+                $(SP_QTD_SEL).val('0');
+                $(SP_VLU_SEL).val('0');
+                $(SP_TBODY).empty();
+                ensureSpEmptyRow();
+            } else {
+                // garantindo placeholder quando entra no modo sem pedido
+                ensureSpEmptyRow();
+            }
+        }
+        $modoSel.off('change.sc').on('change.sc', toggleModo);
+        toggleModo();
+
+        // ===== Cabeçalho (sem pedido): popular/cascatear Depósito/Galpão/Local =====
+        const $hdrDep = $(SP_DEP_HDR);
+        const $hdrGalp = $(SP_GALP_HDR);
+        const $hdrLoc = $(SP_LOCAL_HDR);
+        if ($hdrDep.length) $hdrDep.html('<option value="">Selecione...</option>' + depOptionsHtml);
+
+        $hdrDep.off('change.sp.hdr').on('change.sp.hdr', async function () {
+            const depId = this.value || '';
+            $hdrGalp.prop('disabled', true).html('<option value="">Carregando...</option>');
+            $hdrLoc.prop('disabled', true).html('<option value="">Selecione...</option>');
+            const galpoes = await fetchGalpoes(depId);
+            $hdrGalp.html('<option value="">Selecione...</option>' + galpoes.map(g => `<option value="${g.id}">${g.nome}</option>`).join(''));
+            $hdrGalp.prop('disabled', !galpoes.length);
+        });
+        $hdrGalp.off('change.sp.hdr').on('change.sp.hdr', async function () {
+            const galpId = this.value || '';
+            $hdrLoc.prop('disabled', true).html('<option value="">Carregando...</option>');
+            const locais = await fetchLocais(galpId);
+            $hdrLoc.html('<option value="">Selecione...</option>' + locais.map(l => `<option value="${l.id}">${l.nome ?? l.local ?? ''}</option>`).join(''));
+            $hdrLoc.prop('disabled', !locais.length);
+        });
+
+        // ===== FLUXO COM PEDIDO (mantido) =====
+        function linhasDetalheDoProduto(produtoId) { return $tbodyItens.find(`tr[data-prod="${produtoId}"] input[name^="itens[qtd]"]`).length; }
+        function recomputaLinhaResumo(produtoId) {
+            const qtdDetalhe = linhasDetalheDoProduto(produtoId);
+            const $inpTotal = $(`tr[data-prod="${produtoId}"] .resumo-lancar`);
+            const totalDigitado = parseFloat(($inpTotal.val() || '').toString().replace(',', '.'));
+            $(`#resumo-digitado-${produtoId}`).text(qtdDetalhe || qtdDetalhe === 0 ? String(qtdDetalhe) : '');
+            $(`#resumo-diff-${produtoId}`).text(isNaN(totalDigitado) ? '' : String(totalDigitado - qtdDetalhe));
+            atualizarStatusConferencia();
+        }
+        function wireResumoInputs() {
+            $tbodyResumo.find('.resumo-lancar').each(function () {
+                const $inp = $(this);
+                const prod = $inp.closest('tr').data('prod');
+                $inp.off('input.sc').on('input.sc', function () { recomputaLinhaResumo(prod); setQtdNotaManualTotal($form); });
+                recomputaLinhaResumo(prod);
+            });
+            setQtdNotaManualTotal($form);
+        }
+        function calcResumoDiferencas() {
+            let temVazio = false, temDivergencia = false;
+            $tbodyResumo.find('tr').each(function () {
+                const prod = $(this).data('prod');
+                const digitadoTxt = $(this).find('.resumo-lancar').val();
+                const digitado = digitadoTxt === '' ? null : parseFloat(String(digitadoTxt).replace(',', '.'));
+                const qtdDetalhe = $tbodyItens.find(`tr[data-prod="${prod}"] input[name^="itens[qtd]"]`).length;
+                if (digitado === null || isNaN(digitado)) temVazio = true;
+                else if (digitado !== qtdDetalhe) temDivergencia = true;
+            });
+            return { temVazio, temDivergencia };
+        }
+        function atualizarStatusConferencia() {
+            if (!$boxMeta.is(':visible')) return;
+            const { temVazio, temDivergencia } = calcResumoDiferencas();
+            if (temVazio) $stStatus.val('incompleto');
+            else if (temDivergencia) $stStatus.val('divergente');
+            else $stStatus.val('completo');
+        }
+
+        $(SEL_PEDIDO).off('change.sc').on('change.sc', function () {
+            const id = $(this).val();
+
+            $tbodyItens.empty();
+            $tbodyResumo.empty();
+            $pedHeader.hide().empty();
+            $boxItens.hide();
+            $boxResumo.hide();
+            $boxMeta.hide();
+
+            if (!id || !URL_PEDIDO_ITENS) return;
+
+            const url = URL_PEDIDO_ITENS.replace('__ID__', id);
+            fetch(url)
+                .then(r => r.json())
+                .then(({ ok, pedido, itens }) => {
+                    if (!ok) return;
+
+                    $pedHeader.show().html(
+                        `<div class="alert alert-light-primary">
+              <strong>Pedido #${pedido.id}</strong> — Fornecedor: <strong>${pedido.fornecedor ?? ''}</strong>
+            </div>`
+                    );
+
+                    $boxMeta.show();
+                    $stStatus.val('incompleto');
+
+                    const resumoMap = new Map();
+                    (itens || []).forEach(row => {
+                        const key = String(row.produto_id);
+                        if (!resumoMap.has(key)) resumoMap.set(key, { produto_id: row.produto_id, nome: row.produto ?? '', qtdPedidoTotal: 0 });
+                        const agg = resumoMap.get(key);
+                        const inc = parseInt(row.qtd_pedido || 1, 10);
+                        agg.qtdPedidoTotal += (inc > 1 ? inc : 1);
+                    });
+
+                    resumoMap.forEach(agg => {
+                        $('#tbodyResumo').append(
+                            `<tr data-prod="${agg.produto_id}">
+                 <td>${agg.produto_id}</td>
+                 <td>${agg.nome}</td>
+                 <td id="resumo-total-${agg.produto_id}">${agg.qtdPedidoTotal}</td>
+                 <td>
+                   <input type="number" step="0.0001" min="0" class="form-control resumo-lancar"
+                          name="resumo[qtd_lancar][${agg.produto_id}]" value="">
+                 </td>
+                 <td id="resumo-digitado-${agg.produto_id}"></td>
+                 <td id="resumo-diff-${agg.produto_id}"></td>
+                 <td>
+                   <select class="form-control res-dep-sel" data-prod="${agg.produto_id}">
+                     <option value="">Selecione...</option>${depOptionsHtml}
+                   </select>
+                 </td>
+                 <td><select class="form-control res-galp-sel"  data-prod="${agg.produto_id}" disabled><option value="">Selecione...</option></select></td>
+                 <td><select class="form-control res-local-sel" data-prod="${agg.produto_id}" disabled><option value="">Selecione...</option></select></td>
+               </tr>`
+                        );
+                    });
+                    $boxResumo.show();
+
+                    let idx = 0;
+                    (itens || []).forEach(row => {
+                        const qtd = parseInt(row.qtd_pedido || 1, 10);
+                        const repeticoes = (qtd > 1 ? qtd : 1);
+                        for (let n = 1; n <= repeticoes; n++) {
+                            const legendaQtd = (repeticoes > 1) ? `${n}/${repeticoes}` : (row.qtd_pedido ?? '1');
+                            $tbodyItens.append(
+                                `<tr data-prod="${row.produto_id}">
+                   <td>
+                     ${row.produto_id}
+                     <input type="hidden" name="itens[produto_id][${idx}]"     value="${row.produto_id}">
+                     <input type="hidden" name="itens[pedido_item_id][${idx}]" value="${row.pedido_item_id}">
+                     <input type="hidden" name="itens[qtd_pedido][${idx}]"     value="${row.qtd_pedido ?? ''}">
+                     <input type="hidden" name="itens[qtd][${idx}]"            value="1">
+                     <input type="hidden" name="itens[deposito_id][${idx}]"    class="h-deposito-id" value="">
+                     <input type="hidden" name="itens[galpao_id][${idx}]"      class="h-galpao-id"   value="">
+                     <input type="hidden" name="itens[local_id][${idx}]"       class="h-local-id"    value="">
+                   </td>
+                   <td>${row.produto ?? ''}</td>
+                   <td>${legendaQtd}</td>
+                   <td><input type="number" step="0.01" min="0" name="itens[valor_unit][${idx}]" class="form-control" value="${row.valor_unit_pedido ?? ''}"></td>
+                   <td><input type="text" name="itens[lote][${idx}]"  class="form-control"></td>
+                   <td><input type="text" name="itens[serie][${idx}]" class="form-control"></td>
+                 </tr>`
+                            );
+                            idx++;
+                        }
+                    });
+
+                    function recomputaTodos() { resumoMap.forEach(agg => recomputaLinhaResumo(agg.produto_id)); }
+                    wireResumoInputs(); recomputaTodos();
+
+                    $boxItens.show();
+                })
+                .catch(() => { $pedHeader.show().html('<div class="alert alert-danger">Não foi possível carregar os itens do pedido.</div>'); });
+        });
+
+        // Cascata no RESUMO (com pedido)
+        $(TARGET_SEL).off('change.sc.res.dep').on('change.sc.res.dep', '.res-dep-sel', async function () {
+            const produtoId = this.dataset.prod;
+            const depId = this.value || '';
+            const $row = $(this).closest('tr');
+            const $resGalp = $row.find('.res-galp-sel');
+            const $resLocal = $row.find('.res-local-sel');
+
+            $resGalp.prop('disabled', true).html('<option value="">Carregando...</option>');
+            $resLocal.prop('disabled', true).html('<option value="">Selecione...</option>');
+            const galpoes = await fetchGalpoes(depId);
+            $resGalp.html('<option value="">Selecione...</option>' + galpoes.map(g => `<option value="${g.id}">${g.nome}</option>`).join(''));
+            $resGalp.prop('disabled', !galpoes.length);
+
+            $tbodyItens.find(`tr[data-prod="${produtoId}"] .h-deposito-id`).val(depId || '');
+            $tbodyItens.find(`tr[data-prod="${produtoId}"] .h-galpao-id`).val('');
+            $tbodyItens.find(`tr[data-prod="${produtoId}"] .h-local-id`).val('');
+        });
+
+        $(TARGET_SEL).off('change.sc.res.galp').on('change.sc.res.galp', '.res-galp-sel', async function () {
+            const produtoId = this.dataset.prod;
+            const galpId = this.value || '';
+            const $row = $(this).closest('tr');
+            const $resLocal = $row.find('.res-local-sel');
+
+            $resLocal.prop('disabled', true).html('<option value="">Carregando...</option>');
+            const locais = await fetchLocais(galpId);
+            $resLocal.html('<option value="">Selecione...</option>' + locais.map(l => `<option value="${l.id}">${l.nome ?? l.local ?? ''}</option>`).join(''));
+            $resLocal.prop('disabled', !locais.length);
+
+            $tbodyItens.find(`tr[data-prod="${produtoId}"] .h-galpao-id`).val(galpId || '');
+            $tbodyItens.find(`tr[data-prod="${produtoId}"] .h-local-id`).val('');
+        });
+
+        $(TARGET_SEL).off('change.sc.res.local').on('change.sc.res.local', '.res-local-sel', function () {
+            const produtoId = this.dataset.prod;
+            const localId = this.value || '';
+            $tbodyItens.find(`tr[data-prod="${produtoId}"] .h-local-id`).val(localId || '');
+        });
+
+        // ===== FLUXO SEM PEDIDO =====
+        function spBuildEnderecoDisplay(idx, depId, depName, galpId, galpName, localId, localName) {
+            return `
+        <td style="min-width:160px">
+          ${depName || '-'}
+          <input type="hidden" name="itens[deposito_id][${idx}]" value="${depId || ''}">
+        </td>
+        <td style="min-width:160px">
+          ${galpName || '-'}
+          <input type="hidden" name="itens[galpao_id][${idx}]" value="${galpId || ''}">
+        </td>
+        <td style="min-width:160px">
+          ${localName || '-'}
+          <input type="hidden" name="itens[local_id][${idx}]" value="${localId || ''}">
+        </td>`;
+        }
+
+        // botão "Adicionar" (sem pedido)
+        window.spAddProduto = function () {
+            const $sel = $(SP_PROD_SEL);
+            const $qtd = $(SP_QTD_SEL);
+            const $vl = $(SP_VLU_SEL);
+
+            const prodId = $sel.val();
+            if (!prodId) return;
+
+            const qtdVal = Number($qtd.val() || 0);
+            const vlVal = getValorUnit();
+
+            // Localização do cabeçalho
+            const depHdrId = $(SP_DEP_HDR).val() || '';
+            const galpHdrId = $(SP_GALP_HDR).val() || '';
+            const localHdrId = $(SP_LOCAL_HDR).val() || '';
+
+            const depName = depHdrId ? $(SP_DEP_HDR + ' option:selected').text() : '';
+            const galpName = galpHdrId ? $(SP_GALP_HDR + ' option:selected').text() : '';
+            const localName = localHdrId ? $(SP_LOCAL_HDR + ' option:selected').text() : '';
+
+            const idx = document.querySelectorAll(`${SP_TBODY} tr[data-row="item"]`).length;
+            const nome = $sel.find('option:selected').text();
+
+            const tr = document.createElement('tr');
+            tr.setAttribute('data-row', 'item');
+            tr.innerHTML = `
+        <td style="min-width:80px">
+          ${prodId}
+          <input type="hidden" name="itens[produto_id][${idx}]" value="${prodId}">
+        </td>
+        <td>${nome}</td>
+        <td style="min-width:120px">
+          ${qtdVal}
+          <input type="hidden" name="itens[qtd][${idx}]" value="${qtdVal}">
+        </td>
+        <td style="min-width:120px">
+          ${vlVal.toFixed(2)}
+          <input type="hidden" name="itens[valor_unit][${idx}]" value="${vlVal}">
+        </td>
+        ${spBuildEnderecoDisplay(idx, depHdrId, depName, galpHdrId, galpName, localHdrId, localName)}
+        <td style="min-width:80px">
+          <button type="button" class="btn btn-sm btn-outline-danger" onclick="spRemoveRow(this)">Remover</button>
+        </td>
+      `;
+            document.querySelector(SP_TBODY).appendChild(tr);
+
+            // Resets (Qtd inicia em 0)
+            $qtd.val('0'); $vl.val('0');
+            if ($.fn.select2) $sel.val(null).trigger('change'); else $sel.val('');
+
+            updateSpEmptyState();
+        };
+
+        // garante placeholder inicial
+        ensureSpEmptyRow();
+    }
+
+    // ===============================
+    // BOOT (Index + gatilhos)
+    // ===============================
+    $(document).ready(function () {
+        $(document).on('click', TAB_BTN_SEL, function () {
+            const el = document.querySelector(TAB_BTN_SEL);
+            if (window.bootstrap && bootstrap.Tab && el) { try { new bootstrap.Tab(el).show(); } catch (_) { } }
+            loadEntradaIndex();
+        });
+
+        const pane = document.querySelector(PANE_SEL);
+        if (pane && pane.classList.contains('show') && pane.classList.contains('active')) {
+            loadEntradaIndex();
+        }
+
+        $('a[data-bs-toggle="pill"][href="' + PANE_SEL + '"]').on('shown.bs.tab', function () {
+            loadEntradaIndex();
+        });
+    });
+
+    // ===============================
+    // UTIL ver itens (modal)
+    // ===============================
+    function fmtMoney(v) { v = Number(v || 0); return v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+    function fmtInt(v) { return Number(v || 0).toLocaleString('pt-BR'); }
+
+    window.verItensEntrada = function (entradaId) {
+        const url = (window.SC_ROUTES?.itensEntrada || '/entrada_mercadorias/__ID__/itens').replace('__ID__', entradaId);
+        const $tblBody = $('#tblItensEntrada tbody');
+        $tblBody.html('<tr><td colspan="12" class="text-center py-4">Carregando...</td></tr>');
+
+        fetch(url, { headers: { 'Accept': 'application/json' } })
+            .then(r => r.json())
+            .then(({ ok, entrada, itens, totais }) => {
+                if (!ok) { $tblBody.html('<tr><td colspan="12" class="text-center text-danger">Erro ao carregar.</td></tr>'); return; }
+                $('#mi-title').text(`#${entrada.id}`);
+                $('#mi-header').html(
+                    `Fornecedor: <strong>${entrada.fornecedor ?? ''}</strong> &nbsp;•&nbsp;
+           Pedido: <strong>#${entrada.pedido_compra_id}</strong> &nbsp;•&nbsp;
+           NF-e: <strong>${entrada.numero_nfe ?? '-'}</strong> &nbsp;•&nbsp;
+           Status: <span class="badge bg-secondary text-uppercase">${entrada.status_conferencia}</span> &nbsp;•&nbsp;
+           Entrada: ${entrada.data_entrada}`
+                );
+
+                let html = '';
+                (itens || []).forEach((r, idx) => {
+                    html += `<tr>
+            <td>${idx + 1}</td>
+            <td>${r.produto_id}</td>
+            <td>${r.produto ?? ''}</td>
+            <td>${r.ncm_codigo ?? r.ncm_id ?? ''}</td>
+            <td>${fmtInt(r.qtd)}</td>
+            <td>${fmtMoney(r.valor_unit)}</td>
+            <td>${fmtMoney(r.valor_total)}</td>
+            <td>${r.lote ?? ''}</td>
+            <td>${r.serie ?? ''}</td>
+            <td>${r.deposito ?? ''}</td>
+            <td>${r.galpao ?? ''}</td>
+            <td>${r.local ?? ''}</td>
+          </tr>`;
+                });
+                $tblBody.html(html || '<tr><td colspan="12" class="text-center">Sem itens.</td></tr>');
+
+                $('#mi-t-qtd').text(fmtInt(totais?.qtd || 0));
+                $('#mi-t-vtot').text(fmtMoney(totais?.valor_total || 0));
+
+                const m = new bootstrap.Modal(document.getElementById('modalItensEntrada'));
+                m.show();
+
+                $('#mi-export').off('click').on('click', function () { exportCSV_EntradaItens(entrada, itens); });
+            })
+            .catch(() => { $tblBody.html('<tr><td colspan="12" class="text-center text-danger">Erro de comunicação.</td></tr>'); });
+    };
+
+    function exportCSV_EntradaItens(entrada, itens) {
+        const head = ['#', 'ID Produto', 'Produto', 'NCM', 'Qtd', 'Vl Unit', 'Vl Total', 'Lote', 'Série', 'Depósito', 'Galpão', 'Local'];
+        const rows = (itens || []).map((r, i) => [
+            i + 1, r.produto_id, (r.produto || '').replaceAll(';', ','), r.ncm_codigo ?? r.ncm_id ?? '',
+            r.qtd, r.valor_unit, (Number(r.qtd || 0) * Number(r.valor_unit || 0)),
+            r.lote ?? '', r.serie ?? '', r.deposito ?? '', r.galpao ?? '', r.local ?? ''
+        ]);
+
+        const csv = [head].concat(rows).map(arr => arr.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(';')).join('\r\n');
+        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `entrada_${entrada.id}_itens.csv`;
+        a.click();
+        URL.revokeObjectURL(a.href);
+    }
+
+    document.addEventListener("input", function (e) {
+        if (e.target && e.target.id === "sp_vl_sel") {
+            let v = e.target.value.replace(/\D/g, ""); // remove tudo que não for dígito
+            v = (v / 100).toFixed(2) + "";
+            v = v.replace(".", ","); // vírgula como decimal
+            v = v.replace(/\B(?=(\d{3})+(?!\d))/g, "."); // pontos de milhar
+            e.target.value = v;
+        }
+    });
+
+    // === Converter para número no momento de salvar ===
+    function getValorUnit() {
+        const raw = document.getElementById("sp_vl_sel").value || "0";
+        return parseFloat(raw.replace(/\./g, "").replace(",", ".")) || 0;
+    }
+
+})();
