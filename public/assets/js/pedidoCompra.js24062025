@@ -1,0 +1,171 @@
+$(function () {
+    "use strict";
+
+    $(document).ready(function () {
+
+        //const routeEditarProd = window.routeEditarProd;
+        //const routeViewProd = window.routeViewProd;
+
+        $("#pedidos-compras-tab").click(function () {
+
+            $("#retorno_pedidos_compras").load('pedidocompra_index', function () {
+
+               /* $("#produtos").DataTable({
+                    columnDefs: [{ 
+                                    targets: [0, 1, 2, 3, 4], className: 'dt-body-left' 
+
+                                },{
+                        orderable: false,
+                        render: $.fn.dataTable.render.select(),
+                       
+                    },],
+
+                    order: [
+                        [0, "desc"]
+                    ],
+                    scrollCollapse: true,
+                    searchable: true,
+                    pageLength: 30,
+                    responsive: false,
+                    lengthMenu: [10, 15, 20, 25],
+                    details: false,
+                    autoWidth: false,
+                    layout: {
+                        topStart: {
+                            buttons: [
+                            {
+                                extend: "csv",
+                                className: "btn btn-outline-primary",
+                                title: 'Relatorio Produtos',
+                                exportOptions: {
+                                        columns: [0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32]
+                                    }
+                            },
+                            {
+                                extend: "excel",
+                                className: "btn btn-outline-primary",
+                                title: 'Relatorio Produtos',
+                                 exportOptions: {
+                                        columns: [0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32]
+                                    }
+                            },
+                            ],
+                        },
+                        topEnd: {
+                            search: {
+                                placeholder: "Search here...",
+                            },
+                        },
+                    },
+                });*/
+
+
+            });
+        });
+
+
+      
+      
+    });
+
+});
+
+
+function cad_pedidosCompra(element, id) {
+
+    
+
+    alert('cadpedidos');
+
+    alert(id);
+
+    // Captura os valores dos campos   
+    var dt_ped_compra = $("#dt_ped_compra").val();
+    var tipo_compra = $("#tipo_compra").val();
+    var cond_ped_compra = $("#cond_ped_compra").val();
+    var frete_ped_compra = $("#frete_ped_compra").val();
+    var prazo_ped_compra = $("#prazo_ped_compra").val();
+    var ccagrupado = $("#ccagrupado").val();
+    var depositos = $("#depositos").val();
+    var forn_prod = $("#forn_prod").val();
+    var validationNitens = $("#validationNitens").val();
+    var validationSomaQtdes = $("#validationSomaQtdes").val();
+    var validationimp = $("#validationimp").val();
+    var validationTotalProds = $("#validationTotalProds").val();
+    var validationTotalVenda = $("#validationTotalVenda").val();
+    var csrfToken = $('meta[name="csrf-token"]').attr('content');
+
+    // Validação de formulário
+    const form = $('#formPedidoCompra');
+    if (!form[0].checkValidity()) {
+        form.addClass('was-validated');
+        return;
+    }
+
+    Swal.fire({
+        title: "Tem certeza?",
+        icon: "warning",
+        showCancelButton: true,
+        confirmButtonText: "Salvar!",
+    }).then((result) => {
+        if (result.isConfirmed) {
+
+            var formData = new FormData();
+
+            // Adiciona todos os campos           
+            formData.append('dt_ped_compra', dt_ped_compra);
+            formData.append('tipo_compra', tipo_compra);
+            formData.append('cond_ped_compra', cond_ped_compra);
+            formData.append('frete_ped_compra', frete_ped_compra);
+            formData.append('prazo_ped_compra', prazo_ped_compra);
+            formData.append('ccagrupado', ccagrupado);
+            formData.append('depositos', depositos);
+            formData.append('forn_prod', forn_prod);
+            formData.append('validationNitens', validationNitens);
+            formData.append('validationSomaQtdes', validationSomaQtdes);
+            formData.append('validationimp', validationimp);
+            formData.append('validationTotalProds', validationTotalProds);
+            formData.append('validationTotalVenda', validationTotalVenda);
+
+            // Adiciona imagem manualmente
+            /*var imagemprod = $('#imagemprod')[0].files[0];
+            if (imagemprod) {
+                formData.append('imagemprod', imagemprod);
+            }*/
+
+
+            $.ajax({
+                type: "POST",
+                url: "create_pedidocompra",
+                headers: {
+                    'X-CSRF-TOKEN': csrfToken
+                },
+                data: formData,
+                processData: false,
+                contentType: false,
+                success: function (data) {
+                    Swal.fire({
+                        title: "Sucesso!",
+                        text: "Produtos Inserido com sucesso!",
+                        icon: "success",
+                        timer: 1000,
+                        showConfirmButton: false
+                    }).then(() => {
+                        VoltarProd();
+                    });
+                },
+                error: function (error) {
+                    Swal.fire({
+                        title: "Erro!",
+                        text: "Ocorreu um erro ao salvar os dados.",
+                        icon: "error",
+                        showConfirmButton: true
+                    });
+                }
+            });
+        }
+    });
+}
+
+
+

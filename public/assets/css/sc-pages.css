@@ -1,0 +1,342 @@
+/* ==========================================================================
+   Supply Chain – páginas (Produtos, Fornecedores, etc.)
+   Use a classe de wrapper:  <div class="sc-page"> ... </div>
+   ========================================================================== */
+
+/* ---------- Variáveis/cores base ---------- */
+.sc-page {
+  --sc-accent: #0094B5;
+  --sc-accent-900: #077e97;
+  --sc-accent-12: rgba(0, 148, 181, .12);
+  --sc-accent-30: rgba(0, 148, 181, .30);
+  --sc-header-grad: linear-gradient(180deg, rgba(0, 148, 181, .09) 0%, rgba(0, 148, 181, .03) 100%);
+  --sc-text: #212529;
+}
+
+.sc-page .product-report-wrapper { padding-top: 8px; } 
+
+/* Evita quebrar e “aperta” a coluna de ações */
+.table .td-actions{
+  white-space: nowrap; 
+  width: 1%;
+}
+.table .td-actions a,
+.table .td-actions button{
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+}
+
+/* helper para qualquer container de ações */
+.common-align{ display:inline-flex; align-items:center; }
+.flex-nowrap{ flex-wrap: nowrap !important; }
+
+/* Garantir alinhamento vertical consistente na tabela */
+.table td, .table th{ vertical-align: middle; }
+
+/* ---------- Page Header ---------- */
+.sc-page .page-header {
+  background: var(--sc-header-grad);
+  border: 1px solid #ecf3fa;
+  border-radius: 12px;
+  padding: 16px 20px 14px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .03);
+  overflow: hidden;
+  position: relative;
+}
+
+.sc-page .page-header__inner > * { min-width: 0; }
+
+.sc-page .ph-icon { display: none !important; }
+
+.sc-page .page-title {
+  font-size: clamp(1.25rem, 1rem + 1vw, 1.65rem);
+  font-weight: 800;
+  letter-spacing: .2px;
+  margin: 0 !important;
+  line-height: 1.15;
+  background: transparent !important;
+  padding: 0 !important;
+}
+
+.sc-page .page-subtitle { margin-top: .25rem; color: #495057; }
+
+/* Breadcrumb */
+.sc-page .breadcrumb {
+  --bs-breadcrumb-divider: "/";
+  --bs-breadcrumb-divider-color: #adb5bd;
+  margin: .25rem 0 0;
+}
+.sc-page .breadcrumb .breadcrumb-item a { color: var(--sc-accent); text-decoration: none; }
+.sc-page .breadcrumb .breadcrumb-item.active { color: #6c757d; }
+.sc-page .breadcrumb .breadcrumb-item + .breadcrumb-item::before { color: rgba(0,0,0,.35); }
+
+/* Sticky header (desktop) */
+@media (min-width: 992px) {
+  .sc-page .page-header { position: sticky; top: 12px; z-index: 2; }
+}
+
+/* ---------- Botões com a cor da página ---------- */
+.sc-page .btn-zoom,
+.sc-page .btn-outline-primary {
+  background: #fff;
+  border-color: var(--sc-accent);
+  color: #000;
+  transition: background-color .15s, border-color .15s, box-shadow .15s;
+}
+
+.sc-page .btn-zoom:hover,
+.sc-page .btn-zoom:focus,
+.sc-page .btn-outline-primary:hover,
+.sc-page .btn-outline-primary:focus {
+  background: var(--sc-accent);
+  border-color: var(--sc-accent);
+  color: #fff;
+}
+.sc-page .btn-zoom:active,
+.sc-page .btn-outline-primary:active {
+  background: var(--sc-accent-900);
+  border-color: var(--sc-accent-900);
+}
+
+/* ---------- Tabelas ---------- */
+.sc-page table thead th {
+  white-space: nowrap;
+}
+
+/* Cabeçalho das tabelas (aplique por ID de tabela que você usar) */
+.sc-page #produtos thead th,
+.sc-page #fornecedores thead th {
+  background-color: var(--sc-accent-12) !important;
+  border-color: var(--sc-accent-30) !important;
+  color: var(--sc-text) !important;
+}
+
+/* Corpo das tabelas */
+.sc-page #produtos,
+.sc-page #produtos td,
+.sc-page #produtos th,
+.sc-page #fornecedores,
+.sc-page #fornecedores td,
+.sc-page #fornecedores th {
+  color: var(--sc-text);
+  vertical-align: middle;
+}
+
+/* Miniaturas antigas (se usadas em alguma célula) */
+.sc-page .prod-thumb {
+  width: 42px; height: 42px; object-fit: cover; border-radius: .5rem;
+  border: 1px solid rgba(0,0,0,.08); background: #fff;
+}
+
+/* ---------- DataTables (se usar) ---------- */
+.sc-page .dataTables_wrapper .dt-buttons .btn {
+  border-color: var(--sc-accent);
+  color: var(--sc-accent);
+  background: #fff;
+}
+.sc-page .dataTables_wrapper .dt-buttons .btn:hover {
+  background: var(--sc-accent);
+  color: #fff;
+  border-color: var(--sc-accent);
+}
+.sc-page .dataTables_wrapper .dataTables_info { padding-top: .5rem; color: var(--sc-text); }
+.sc-page .dataTables_wrapper .dataTables_paginate { padding-top: .25rem; }
+.sc-page .dataTables_wrapper .dataTables_paginate .pagination { margin: 0; }
+
+/* ---------- Switch (bootstrap custom) ---------- */
+.sc-page .switch .switch-state.bg-primary { background-color: var(--sc-accent) !important; }
+
+/* ---------- Coluna de foto (Produtos – útil se quiser usar em Fornecedores também) ---------- */
+.sc-page .td-foto { width: 110px; }
+.sc-page .photo-box { width: 96px; height: 96px; margin: 0 auto; position: relative; }
+.sc-page .photo-img {
+  width: 100%; height: 100%; object-fit: cover; border-radius: .6rem;
+  border: 1px solid rgba(0,0,0,.08); background: #fff; display: block;
+}
+.sc-page .photo-empty {
+  width: 100%; height: 100%; border: 1px dashed #cfd4da; border-radius: .6rem;
+  display: flex; align-items: center; justify-content: center; color: #adb5bd;
+  background: #f8f9fa; font-size: 34px;
+}
+
+/* ---------- Offcanvas (usado em Produtos; mantém disponível para reuso) ---------- */
+#offcanvasProdView.offcanvas {
+  position: fixed !important;
+  inset: 0 auto 0 auto;
+  right: 0 !important; left: auto !important;
+  display: flex !important; flex-direction: column !important;
+  width: min(720px, 92vw) !important; max-width: 100% !important;
+  background: var(--bs-body-bg, #fff) !important;
+  box-shadow: 0 0 1rem rgba(0,0,0,.15), 0 .5rem 1rem rgba(0,0,0,.1) !important;
+  z-index: 1045 !important;
+  transform: translateX(100%); visibility: hidden;
+  transition: transform .25s ease, visibility .25s ease;
+}
+#offcanvasProdView.offcanvas.show { transform: none; visibility: visible; }
+.offcanvas-backdrop { z-index: 1040 !important; }
+
+#offcanvasProdView .offcanvas-header {
+  background: #003E89; color: #fff; border-bottom: 0;
+  box-shadow: 0 2px 6px rgba(0,0,0,.12); padding: 14px 16px !important;
+}
+#offcanvasProdView .offcanvas-title { color: #fff; }
+#offcanvasProdView .btn-close { filter: invert(1) brightness(200%); opacity: .9; }
+#offcanvasProdView .btn-close:hover { opacity: 1; }
+#offcanvasProdView .offcanvas-body { background: inherit; overflow: auto; padding: 10px 12px 16px !important; }
+
+/* Tabs internas (quando houver) */
+#offcanvasProdView .nav-tabs {
+  margin-top: 6px; padding: 8px 12px 4px;
+  background: rgba(0, 62, 137, .06);
+  border-bottom: 1px solid rgba(0, 62, 137, .15);
+  border-top-left-radius: 8px; border-top-right-radius: 8px;
+}
+#offcanvasProdView .nav-tabs .nav-link { color: #0d6efd; }
+#offcanvasProdView .nav-tabs .nav-link.active {
+  border-color: #dee2e6 #dee2e6 #fff; color: #003E89; font-weight: 600; background: #fff;
+}
+
+/* Tipografia menor */
+#offcanvasProdView .small, #offcanvasProdView small { color: #6c757d; }
+
+/* Escopo LOCAL: começa em .cad_prod ou .cad_forn  */
+.cad_prod,
+.cad_forn {
+  --sc-accent: #0094B5;
+  --sc-accent-900: #077e97;
+  --sc-accent-12: rgba(0, 148, 181, .12);
+  --sc-accent-30: rgba(0, 148, 181, .30);
+  --sc-header-grad: linear-gradient(180deg, rgba(0, 148, 181, .09) 0%, rgba(0, 148, 181, .03) 100%);
+}
+
+.cad_prod .btn-zoom,
+.cad_forn .btn-zoom {
+  background: #fff;
+  border-color: var(--sc-accent);
+  color: #000;
+  transition: background-color .15s, border-color .15s, box-shadow .15s;
+}
+
+.cad_prod .btn-zoom:hover,
+.cad_prod .btn-zoom:focus,
+.cad_forn .btn-zoom:hover,
+.cad_forn .btn-zoom:focus {
+  background: var(--sc-accent);
+  border-color: var(--sc-accent);
+  color: #fff;
+}
+
+.cad_prod .btn-zoom:active,
+.cad_forn .btn-zoom:active {
+  background: var(--sc-accent-900);
+  border-color: var(--sc-accent-900);
+}
+
+.cad_prod .page-header,
+.cad_forn .page-header {
+  background: var(--sc-header-grad);
+  border: 1px solid #ecf3fa;
+  border-radius: 12px;
+  padding: 16px 20px 14px;
+  box-shadow: 0 2px 6px rgba(0,0,0,.03);
+  overflow: hidden;
+  position: relative;
+}
+
+.cad_prod .page-header__inner > *,
+.cad_forn .page-header__inner > * { min-width: 0; }
+
+.cad_prod .ph-icon,
+.cad_forn .ph-icon { display: none !important; }
+
+.cad_prod .page-title,
+.cad_forn .page-title {
+  font-size: clamp(1.25rem, 1rem + 1vw, 1.65rem);
+  font-weight: 800;
+  letter-spacing: .2px;
+  margin: 0 !important;
+  line-height: 1.15;
+  background: transparent !important;
+  padding: 0 !important;
+}
+
+.cad_prod .page-subtitle,
+.cad_forn .page-subtitle { margin-top: .25rem; color: #495057; }
+
+.cad_prod .breadcrumb,
+.cad_forn .breadcrumb {
+  --bs-breadcrumb-divider: "/";
+  --bs-breadcrumb-divider-color: #adb5bd;
+  margin: .25rem 0 0;
+}
+
+.cad_prod .breadcrumb .breadcrumb-item a,
+.cad_forn .breadcrumb .breadcrumb-item a {
+  color: var(--sc-accent);
+  text-decoration: none;
+}
+
+.cad_prod .breadcrumb .breadcrumb-item.active,
+.cad_forn .breadcrumb .breadcrumb-item.active { color: #6c757d; }
+
+.cad_prod .breadcrumb .breadcrumb-item + .breadcrumb-item::before,
+.cad_forn .breadcrumb .breadcrumb-item + .breadcrumb-item::before {
+  color: rgba(0,0,0,.35);
+}
+
+@media (min-width: 992px) {
+  .cad_prod .page-header,
+  .cad_forn .page-header {
+    position: sticky;
+    top: 12px;
+    z-index: 2;
+  }
+}
+
+/* utilidades do formulário */
+.cad_prod #fornecedoresWrapper .row > [class^="col"],
+.cad_forn #fornecedoresWrapper .row > [class^="col"] { min-width: 0; }
+
+.cad_prod .select2-container,
+.cad_forn .select2-container { width: 100% !important; }
+
+.cad_prod .select2-selection__rendered,
+.cad_forn .select2-selection__rendered {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cad_prod .req,
+.cad_forn .req { color: #dc3545; margin-left: 2px; }
+
+.cad_prod .is-invalid,
+.cad_forn .is-invalid {
+  border-color: #dc3545 !important;
+  box-shadow: 0 0 0 .25rem rgba(220,53,69,.08);
+}
+
+.cad_prod .invalid-feedback,
+.cad_forn .invalid-feedback { display: block; }
+
+.cad_prod .select2-container--bootstrap-5 .select2-selection.is-invalid,
+.cad_forn .select2-container--bootstrap-5 .select2-selection.is-invalid {
+  border-color: #dc3545 !important;
+  box-shadow: 0 0 0 .25rem rgba(220,53,69,.08);
+}
+
+.cad_prod .invalid-section,
+.cad_forn .invalid-section {
+  border: 1px solid rgba(220,53,69,.35);
+  border-radius: 12px;
+}
+
+.cad_prod .invalid-section .card-header,
+.cad_forn .invalid-section .card-header {
+  border-left: 4px solid #dc3545;
+  padding-left: 12px;
+}
+
+
+

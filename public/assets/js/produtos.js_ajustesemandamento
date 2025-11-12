@@ -1,0 +1,317 @@
+/* global $, window, document, history, location, bootstrap */
+;(function () {
+  "use strict";
+
+  const CONTAINER = '#retorno_prods';
+  const TAB_LINK  = '#produtos-pill-tab';
+  const TAB_PANE  = '#produtos-pill';
+
+  const R = window.SC_ROUTES || {};
+  const ROUTE_INDEX  = R.produtosIndex  || '/supplychain/produtos/index';
+  const ROUTE_CREATE = R.produtosCreate || '/supplychain/produtos/cad';
+
+  // ---------------- Helpers ----------------
+  function isProductsUrl(u) {
+    try {
+      const url = String(u || location.href);
+      return url.includes('/supplychain/produtos/');
+    } catch (_) { return false; }
+  }
+  function activateProductsTab() {
+    const $link = $(TAB_LINK);
+    const $pane = $(TAB_PANE);
+    if (!$link.length || !$pane.length) return;
+    if (!($pane.hasClass('show') && $pane.hasClass('active'))) {
+      try { new bootstrap.Tab($link[0]).show(); } catch (_) {}
+    }
+  }
+  function injectIntoContainer(html, urlForHistory) {
+    const $c = $(CONTAINER);
+    if (!$c.length) return false;
+    $c.html(html);
+
+    if (!urlForHistory || isProductsUrl(urlForHistory)) {
+      activateProductsTab();
+    }
+
+    document.dispatchEvent(new CustomEvent('sc:screen:ready', { detail: { container: CONTAINER }}));
+
+    if (urlForHistory && isProductsUrl(urlForHistory) && history && history.replaceState) {
+      try { history.replaceState(history.state, '', urlForHistory); } catch (_) {}
+    }
+    return true;
+  }
+  function pjaxOrNavigate(url) {
+    if (isProductsUrl(url)) activateProductsTab();
+
+    if ($ && $.pjax) {
+      $.pjax({ url, container: CONTAINER, push: true, replace: false, scrollTo: 0 });
+      return;
+    }
+    fetch(url, { headers: { 'X-PJAX': 'true' } })
+      .then(r => r.text())
+      .then(html => { if (!injectIntoContainer(html, url)) window.location.href = url; })
+      .catch(() => window.location.href = url);
+  }
+
+  // Expostos (compatibilidade com onclicks)
+  window.CadProdutos    = function () { pjaxOrNavigate(ROUTE_CREATE); };
+  window.VoltarProdutos = function () { pjaxOrNavigate(ROUTE_INDEX);  };
+
+  // ---------------- DataTable ----------------
+  function initTable() {
+    const $tbl = $('#produtos');
+    if (!$tbl.length) return;
+
+    if ($.fn.DataTable && $.fn.DataTable.isDataTable($tbl)) {
+      try { $tbl.DataTable().destroy(); } catch (_) {}
+      $tbl.find('thead th').removeClass('sorting sorting_asc sorting_desc');
+      const $oldWrap = $tbl.closest('.dataTables_wrapper');
+      $oldWrap.find('.dataTables_filter, .dt-buttons, .dataTables_info, .dataTables_paginate').remove();
+      if ($oldWrap.length) $oldWrap.before($tbl).remove();
+    }
+    if (!$.fn.DataTable) return;
+
+    const lastIdx = $tbl.find('thead th').length - 1;
+    const api = $tbl.DataTable({
+      processing:false, serverSide:false, paging:true, searching:true,
+      lengthChange:true, deferRender:true, autoWidth:false, responsive:false,
+      order: [[0,'asc']],
+      columnDefs: [
+        { targets:lastIdx, orderable:false, searchable:false, className:'text-center' },
+        { targets:'.text-end',    className:'text-end'    },
+        { targets:'.text-center', className:'text-center' },
+      ],
+      dom:'Bfrtip',
+      buttons:[
+        { extend:'csv',   className:'btn btn-outline-primary me-2' },
+        { extend:'excel', className:'btn btn-outline-primary'      }
+      ],
+      language:{ url:'//cdn.datatables.net/plug-ins/1.13.6/i18n/pt-BR.json' }
+    });
+    moveToolbar(api);
+  }
+  function ensureToolbar($tableWrap) {
+    const $card = $tableWrap.closest('.card');
+    if (!$card.length) return $();
+    let $tb = $card.find('#produtos-toolbar');
+    if ($tb.length) return $tb;
+    const $right = $card.find('.card-header .card-header-right-icon').first();
+    if ($right.length) {
+      $tb = $('<div id="produtos-toolbar" class="d-flex align-items-center gap-2 flex-wrap"></div>');
+      $right.after($tb);
+      return $tb;
+    }
+    const $body = $card.find('.card-body').first();
+    if ($body.length) {
+      $tb = $('<div id="produtos-toolbar" class="d-flex align-items-center gap-2 flex-wrap mb-3"></div>');
+      $body.prepend($tb);
+      return $tb;
+    }
+    return $();
+  }
+  function moveToolbar(api) {
+    const $wrap = $(api.table().container());
+    const $toolbar = ensureToolbar($wrap);
+    if (!$toolbar.length) return;
+    $toolbar.find('.dataTables_filter, .dt-buttons').remove();
+    const $filter  = $wrap.find('.dataTables_filter');
+    const $buttons = $wrap.find('.dt-buttons');
+    $filter.find('label').contents().filter(function(){ return this.nodeType === 3; }).remove();
+    $filter.addClass('mb-0').appendTo($toolbar);
+    $buttons.addClass('mb-0').appendTo($toolbar);
+  }
+
+  // ---------------- Fornecedor AutoFill ----------------
+  function applyFornecedorMasks() {
+    const $cnpj = $('#cnpj');
+    if ($cnpj.length) {
+      $cnpj.unmask();
+      $cnpj.mask('00.000.000/0000-00', { clearIfNotMatch:false });
+    }
+    const $cep = $('#cep');
+    if ($cep.length) {
+      $cep.unmask();
+      $cep.mask('00000-000', { clearIfNotMatch:false });
+    }
+    const $tel = $('#telefone');
+    if ($tel.length) {
+      const setTelMask = ($el) => {
+        const digits = ($el.val() || '').replace(/\D/g, '');
+        const pattern = digits.length > 10 ? '(00) 00000-0000' : '(00) 0000-0000';
+        $el.unmask();
+        $el.mask(pattern, { clearIfNotMatch:false });
+      };
+      setTelMask($tel);
+      $tel.off('.maskdyn').on('keyup.maskdyn change.maskdyn', function(){ setTelMask($(this)); });
+    }
+  }
+
+  function bindFornecedorAutoFill() {
+    $(document)
+      .off('change', '#fornecedor_id')
+      .on('change', '#fornecedor_id', async function () {
+        const id = $(this).val();
+
+        if (!id) {
+          $('#nome_fantasia, #cnpj, #inscricao_estadual, #endereco, #cep, #bairro, #telefone, #vendedor').val('');
+          applyFornecedorMasks();
+          return;
+        }
+
+        const url = (window.SC_ROUTES?.produtosFornecedorShow
+                      ? window.SC_ROUTES.produtosFornecedorShow.replace('__ID__', id)
+                      : `/supplychain/produtos/fornecedor/${id}`);
+
+        try {
+          const res = await fetch(url, { headers: { 'Accept':'application/json' } });
+          if (!res.ok) throw new Error('Falha ao consultar fornecedor.');
+          const j  = await res.json();
+          const fd = j?.dadosFornecedor ?? j ?? {};
+          const e  = fd.endereco ?? {};
+          const cf = fd.contato_fornecedor ?? {};
+          const ca = fd.contato_adicional_fornecedor ?? {};
+
+          $('#nome_fantasia').val(fd.nome_fantasia ?? fd.nome ?? '');
+          $('#cnpj').val(fd.cnpj ?? '');
+          $('#inscricao_estadual').val(fd.inscricao_estadual ?? '');
+
+          const endFmt = [
+            (e.endereco || ''),
+            e.numero ? `, ${e.numero}` : '',
+            e.complemento ? ` - ${e.complemento}` : ''
+          ].join('');
+          $('#endereco').val(endFmt.trim());
+          $('#cep').val(e.cep ?? '');
+          $('#bairro').val(e.bairro ?? '');
+          $('#telefone').val(cf.telefone ?? cf.celular ?? '');
+          $('#vendedor').val(ca.nome ?? fd.vendedor ?? '');
+
+          applyFornecedorMasks();
+        } catch (err) {
+          console.warn(err);
+        }
+      });
+
+    const $sel = $('#fornecedor_id');
+    if ($sel.length && $sel.val()) $sel.trigger('change');
+  }
+
+  // ---------------- Binds ----------------
+  function bindActions() {
+    // CADASTRAR
+    $(document)
+      .off('click', '#btn_cad_prod')
+      .on('click', '#btn_cad_prod', function (e) {
+        e.preventDefault();
+        window.CadProdutos();
+      });
+
+    // VISUALIZAR
+    $(document)
+      .off('click', '.btn-view-prod')
+      .on('click', '.btn-view-prod', function (e) {
+        e.preventDefault();
+        const url = $(this).attr('href') || $(this).data('url');
+        if (url) pjaxOrNavigate(url);
+      });
+
+    // EDITAR
+    $(document)
+      .off('click', '.btn-edit-prod')
+      .on('click', '.btn-edit-prod', function (e) {
+        e.preventDefault();
+        const url = $(this).attr('href') || $(this).data('url');
+        if (url) pjaxOrNavigate(url);
+      });
+
+    // EXCLUIR
+    $(document)
+      .off('click', '.btn-delete-prod')
+      .on('click', '.btn-delete-prod', function (e) {
+        e.preventDefault();
+        const url = $(this).data('url');
+        if (!url) return;
+        if (!confirm('Confirma excluir este produto?')) return;
+
+        fetch(url, {
+          method:'DELETE',
+          headers:{ 'X-CSRF-TOKEN': ($('meta[name="csrf-token"]').attr('content') || ''), 'Accept':'application/json' }
+        })
+          .then(async (res) => {
+            if (!res.ok) {
+              let msg = 'Erro ao excluir.'; try { const j = await res.json(); msg = j?.message || msg; } catch(_){}
+              throw new Error(msg);
+            }
+            return res.json().catch(() => ({}));
+          })
+          .then(() => {
+            if ($ && $.pjax && $.pjax.reload) $.pjax.reload({ container: CONTAINER });
+            else pjaxOrNavigate(ROUTE_INDEX);
+          })
+          .catch(err => alert(err.message || 'Falha ao excluir.'));
+      });
+
+    // fallback nativo
+    document.addEventListener('click', function (ev) {
+      const btn = ev.target.closest('#btn_cad_prod');
+      if (!btn) return;
+      ev.preventDefault();
+      window.CadProdutos();
+    }, true);
+
+    // NOVO: carregar listagem quando clicar na aba "Materiais e Produtos"
+    $(document).on('click', TAB_LINK, function (e) {
+      e.preventDefault();
+      pjaxOrNavigate(ROUTE_INDEX);
+    });
+  }
+
+  // ---------------- Inicialização ----------------
+  function boot() {
+    bindActions();
+    initTable();
+    bindFornecedorAutoFill();
+  }
+
+  $(boot);
+
+  $(document).on('pjax:end', function (e, xhr, opts) {
+    boot();
+    const current = (opts && opts.url) || '';
+    if (isProductsUrl(current)) activateProductsTab();
+  });
+
+  if ($ && $.pjax) {
+    $(document).on('pjax:success', function (e, data, status, xhr, options) {
+      try {
+        const current = options && options.url;
+        if (current && isProductsUrl(current) && location.href !== current) {
+          history.replaceState(history.state, '', current);
+        }
+        if (isProductsUrl(current)) activateProductsTab();
+      } catch (_){ }
+    });
+  }
+
+  document.addEventListener('sc:screen:ready', function () {
+    initTable();
+    bindFornecedorAutoFill();
+  });
+
+  if ($('#ncm_id').length) {
+    $('#ncm_id').select2({
+      ajax: {
+        url: window.SC_ROUTES?.ncmSearch || '{{ route("produtos.ncm.search") }}',
+        dataType: 'json',
+        delay: 250,
+        data: params => ({ q: params.term || '' }),
+        processResults: data => ({ results: data }),
+        cache: true
+      },
+      placeholder: 'Digite código ou descrição do NCM',
+      minimumInputLength: 2,
+      width: '100%'
+    });
+  }
+})();

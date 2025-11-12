@@ -1,0 +1,244 @@
+<div class="mail-body-wrapper" id="edit_prod">
+    <div class="card-header">
+        <h5>Editar Produtos</h5>
+    </div>
+    <div class="card-body">
+        <div class="card-wrapper border rounded-3">
+            <form class="theme-form needs-validation" novalidate="" id="formEditProdutos" name="formEditProdutos" method="POST" enctype="multipart/form-data">
+                @csrf
+                <input type="hidden" name="idprodutos" id="idprodutos" value="{{ $produto->id }}">
+                <div class="row g-3 mb-3">
+                    <div class="card-header">
+                        <h5>Dados Cadastrais</h5>
+                    </div>
+                </div>
+                <div class="row g-3">
+                    <div class="col-md-6 mb-3">
+                        <label class="col-form-label pt-0" for="imagem">Imagem Atual</label>
+                        @if($produto->anexo) <!-- Verifica se a imagem foi carregada -->
+                        <div class="mb-2">
+                            <img src="{{ asset('storage/produtos/' . $produto->anexo) }}" alt="Imagem do Produto" width="100" height="100"> <!-- Exibe a imagem -->
+                            <br>
+                            <a href="{{ asset('storage/produtos/' . $produto->anexo) }}" target="_blank">Ver imagem completa</a> <!-- Link para visualizar a imagem completa -->
+                        </div>
+                        @endif
+                    </div>
+                </div>
+                <div class="row g-3">
+                    <div class="col-md-4 mb-3">
+                        <label class="col-form-label pt-0" for="nomeprod">Nome*</label>
+                        <input class="form-control" id="nomeprod" name="nomeprod" required="" type="text" oninput="handleInput(event)" value="{{ $produto->nome }}">
+                    </div>
+                    <div class="col-md-1 mb-3">
+                        <label class="col-form-label pt-0" for="codigo_skuprod">SKU*</label>
+                        <input class="form-control" id="codigo_skuprod" name="codigo_skuprod" type="text" value="{{ $produto->codigo_sku }}" disabled="disabled">
+                    </div>
+                    <div class="col-md-1 mb-3">
+                        <label class="col-form-label pt-0" for="id_unidadeprod">Unidade*</label>
+                        <select class="form-select" id="id_unidadeprod" name="id_unidadeprod" required="">
+                            <option value=""></option>
+                            @foreach($tiposMedida as $medida)
+                            <option value="{{ $medida->id }}"
+                                {{ (old('id_unidade', $produto->id_unidade ?? '') == $medida->id) ? 'selected' : '' }}>
+                                {{ $medida->sigla }}
+                            </option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="col-md-1 mb-3">
+                        <label class="col-form-label pt-0" for="precoprod">Preço</label>
+                        <input class="form-control mascaraMoeda" id="precoprod" name="precoprod" type="text" value="{{ $preco }}">
+                    </div>
+                    <div class="col-md-2 mb-3">
+                        <label class="col-form-label pt-0" for="id_tipo_itemprod">Categoria*</label>
+                        <select class="form-select" id="id_tipo_itemprod" name="id_tipo_itemprod" required="">
+                            <option value=""></option>
+                            @foreach($tipoItem as $tipoItens)
+                            <option value="{{ $tipoItens->id }}" {{ old('id_tipo_item', $produto->id_tipo_item ?? '') == $tipoItens->id ? 'selected' : '' }}>{{ $tipoItens->descricao }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="col-md-3 mb-3">
+                        <label class="col-form-label pt-0" for="imagemprod">Imagem do Produto</label>
+                        <!-- Campo para upload de nova imagem -->
+                        <input class="form-control" id="imagemprod" name="imagemprod" type="file" accept=".png, .jpg, .jpeg">
+                    </div>
+                </div>
+
+                <div class="row g-3 mb-3">
+                    <div class="card-header">
+                        <h5>Estoque</h5><span><a href="#"></a></span>
+                    </div>
+                </div>
+                <div class="row g-3">
+                    <div class="col-md-4 mb-3">
+                        <label class="form-label" for="volumesprod">Volumes</label>
+                        <input class="form-control mascaraNumerica" id="volumesprod" name="volumesprod" type="text" value="{{ $produto->volumes }}" placeholder="0,000" data-bs-original-title="" title="">
+                    </div>
+                    <div class="col-md-2 mb-3">
+                        <label class="form-label" for="peso_brutoprod">Peso Bruto</label>
+                        <div class="input-group">
+                            <span class="input-group-text" id="inputGroupPrepend">Kg</span>
+                            <input class="form-control mascaraNumerica" id="peso_brutoprod" name="peso_brutoprod" type="text" value="{{ $produto->peso_bruto }}" aria-describedby="inputGroupPrepend" placeholder="0,000" data-bs-original-title=""
+                                title="">
+                        </div>
+                    </div>
+                    <div class="col-md-2 mb-3">
+                        <label class="form-label" for="peso_liquidoprod">Peso Líquido</label>
+                        <div class="input-group">
+                            <span class="input-group-text" id="inputGroupPrepend">Kg</span>
+                            <input class="form-control mascaraNumerica" id="peso_liquidoprod" name="peso_liquidoprod" value="{{ $produto->peso_liquido }}" type="text" aria-describedby="inputGroupPrepend" placeholder="0,000" data-bs-original-title="" title="">
+                        </div>
+                    </div>
+                    <div class="col-md-4 mb-3">
+                        <label class="form-label" for="estoque_minimoprod">Estoque Mínimo</label>
+                        <input class="form-control mascaraNumerica" id="estoque_minimoprod" name="estoque_minimoprod" type="text" placeholder="0,000" data-bs-original-title="" value="{{$produto->estoque_minimo}}" title="">
+                    </div>
+                </div>
+                <div class="row g-3 mb-3">
+                    <div class="card-header">
+                        <h5>Custos Variáveis</h5><span><a href="#"></a></span>
+                    </div>
+                </div>
+                <div class="row g-3">
+                    <div class="col-md-4 mb-3">
+                        <label class="form-label" for="custo_varprod">Custos variáveis</label>
+                        <input class="form-control mascaraNumerica" id="custo_varprod" name="custo_varprod" type="text" value="{{ $produto->custo_variavel }}" placeholder="0,00" data-bs-original-title=""
+                            title="">
+                    </div>
+                </div>
+                <div class="row g-3 mb-3">
+                    <div class="card-header">
+                        <h5>Tributação</h5><span><a href="#"></a></span>
+                    </div>
+                </div>
+                <div class="row g-3 ">
+                    <div class="col-md-4 mb-3">
+                        <label class="form-label" for="ncmprod">NCM</label>
+                        <input class="form-control" id="ncmprod" name="ncmprod" type="text" value="{{ $produto->ncm }}" placeholder="Digite o código NCM" data-bs-original-title="" title="">
+                        <ul id="autocomplete-list" class="list-group" style="position: absolute; z-index: 1000; display: none;"></ul>
+                    </div>
+                    <div class="col-md-4 mb-3">
+                        <label class="form-label" for="cestprod">CEST</label>
+                        <input class="form-control" id="cestprod" name="cestprod" type="text" value="{{ $produto->cest }}" placeholder="0,00" data-bs-original-title="" title="">
+                    </div>
+                    <div class="col-md-4 mb-3">
+                        <label class="form-label" for="id_origem_tributoprod">Origem</label>
+                        <select class="form-select" id="id_origem_tributoprod" name="id_origem_tributoprod">
+                            @foreach($origemTributo as $origemTributos)
+                            <option value="{{ $origemTributos->id }}" {{ old('id_origem_tributo', $produto->id_origem_tributo ?? '') == $origemTributos->id ? 'selected' : '' }}>{{ $origemTributos->descricao }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                </div>
+                <div class="row g-3 mb-3">
+                    <div class="card-header">
+                        <h5 class="">Mais Informações</h5>
+                    </div>
+                </div>
+                <div class="row g-3">
+                    <div class="col-md-4 mb-3">
+                        <label class="form-label" for="eanprod">EAN</label>
+                        <input class="form-control" id="eanprod" name="eanprod" type="text" value="{{ $produto->ean }}" data-bs-original-title="" title="">
+                    </div>
+                    <div class="col-md-4 mb-3">
+                        <label class="form-label" for="id_und_medida_tributoprod">Unidade de Medida Tributada</label>
+                        <select class="form-select" id="id_und_medida_tributoprod" name="id_und_medida_tributoprod">
+                            <option value=""></option>
+                            @foreach($tiposMedida as $medida)
+                            <option value="{{ $medida->id }}" {{ old('id_und_medida_tributo', $produto->id_und_medida_tributo ?? '') == $medida->id ? 'selected' : '' }}>{{ $medida->sigla }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="col-md-4 mb-3">
+                        <label class="form-label" for="especifico_tributoprod">Específico</label>
+                        <select class="form-select" id="especifico_tributoprod" name="especifico_tributoprod">
+                            <option value="N" {{ old('especifico_tributo', $produto->especifico_tributo ?? 'N') == 'N' ? 'selected' : '' }}>NORMAL</option>
+                            <option value="C" {{ old('especifico_tributo', $produto->especifico_tributo ?? 'C') == 'C' ? 'selected' : '' }}>COMBUSTÍVEL</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="row g-3">
+                    <div class="col-md-4 mb-3" id="campofator" style="display:none;">
+                        <!--itens do combo cbUnidadeTributada-->
+                        <label class="form-label" for="fator_tributoprod">Fator</label>
+                        <input class="form-control" id="fator_tributoprod" name="fator_tributoprod" type="text" value="{{ $produto->fator_tributo }}" data-bs-original-title="" title="">
+                    </div>
+                    <div class="col-md-4 mb-3" id="campoEspecifico" style="display:none;">
+                        <!--itens do combo cbEspecifico-->
+                        <label class="form-label" for="cod_anpprod">Código ANP</label>
+                        <input class="form-control" id="cod_anpprod" name="cod_anpprod" type="text" value="{{ $produto->cod_anp }}"
+                            data-bs-original-title="" title="">
+                    </div>
+                    <div class="col-md-4 mb-3" id="campoEspecifico2" style="display:none;">
+                        <!--itens do combo cbEspecifico-->
+                        <label class="form-label" for="descricao_anpprod">Descrição ANP</label>
+                        <input class="form-control" id="descricao_anpprod" name="descricao_anpprod" type="text"
+                            value="{{ $produto->descricao_anp }}" data-bs-original-title="" title="" oninput="handleInput(event)">
+                    </div>
+                    <div class="col-md-12 mb-3">
+                        <label class="form-label" for="obs_anpprod">Informações Complementares <i
+                                class="fa fa-info-circle mx-1" data-bs-toggle="tooltip" data-bs-placement="top"
+                                title="{{ $maisInformacao }}"></i></label>
+                        <textarea class="form-control" id="obs_anpprod" name="obs_anpprod" oninput="handleInput(event)">{{ $produto->obs_anp }}</textarea>
+                    </div>
+                </div>
+                <div class="row g-3  mb-3">
+                    <div class="card-header">
+                        <h5>ICMS ST Retido</h5>
+                    </div>
+                </div>
+                <div class="row g-3">
+                    <div class="col-md-4 mb-3">
+                        <label class="form-label" for="base_calculo_retidoprod">Base de Cálculo</label>
+                        <input class="form-control mascaraMoeda" id="base_calculo_retidoprod" name="base_calculo_retidoprod"
+                            type="text" value="{{ $base_calculo_retido}}" data-bs-original-title=""
+                            title="">
+                    </div>
+                    <div class="col-md-4 mb-3">
+                        <label class="form-label" for="valor_tributo_retidoprod">Valor do Tributo</label>
+                        <input class="form-control mascaraMoeda" id="valor_tributo_retidoprod" name="valor_tributo_retidoprod"
+                            type="text" value="{{ $valor_tributo_retido }}" data-bs-original-title=""
+                            title="">
+                    </div>
+                </div>
+                <div class="row g-3  mb-3">
+                    <div class="card-header">
+                        <h5>ICMS Monofásico Retido</h5>
+                    </div>
+                </div>
+                <div class="row g-3">
+                    <div class="col-md-4 mb-3">
+                        <label class="form-label" for="base_calc_monofasicoprod">Base de Cálculo</label>
+                        <input class="form-control mascaraMoeda" id="base_calc_monofasicoprod" name="base_calc_monofasicoprod" type="text" value="{{ $base_calc_monofasico }}" data-bs-original-title="" title="">
+                    </div>
+                    <div class="col-md-4 mb-3">
+                        <label class="form-label" for="alicota_adprod">Alíquota ad rem</label>
+                        <input class="form-control" id="alicota_adprod" name="alicota_adprod" type="text" value="{{ $produto->alicota_ad }}" data-bs-original-title="" title="">
+                    </div>
+                    <div class="col-md-4 mb-3">
+                        <label class="form-label" for="valor_adprod">Valor do Tributo</label>
+                        <input class="form-control mascaraMoeda" id="valor_adprod" name="valor_adprod" type="text" value="{{ $valor_ad }}" data-bs-original-title="" title="">
+                    </div>
+
+                </div>
+            </form>
+
+            <div class="card-footer text-end">
+                <button id="btn_grupo_bens" onclick="EditProd(this);" class="btn btn-primary">Salvar</button>
+                <a onclick="VoltarProd();" class="btn button-light-primary">Voltar</a>
+            </div>
+
+        </div>
+    </div>
+</div>
+<script>
+    setTimeout(() => {
+        initAutocompleteNCM();
+        initMascaraMoeda();
+        initMascaraNumerica();
+        initMascaraKg();
+        initCampoEspecificoTributo();
+        initCampoFator();
+    }, 500);
+</script>

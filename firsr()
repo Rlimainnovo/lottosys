@@ -1,0 +1,4 @@
+
+Warning: PHP Startup: Unable to load dynamic library 'pdo_firebird' (tried: C:/laragon/bin/php/php-8.3.16-Win32-vs16-x64/ext\pdo_firebird (Não foi possível encontrar o módulo especificado), C:/laragon/bin/php/php-8.3.16-Win32-vs16-x64/ext\php_pdo_firebird.dll (Não foi possível encontrar o módulo especificado)) in Unknown on line 0
+Psy Shell v0.12.8 (PHP 8.3.16 — cli) by Justin Hileman
+

@@ -1,0 +1,145 @@
+<?php
+
+use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\cadastros\FornecedoresController;
+use App\Http\Controllers\cadastros\ProdutosController;
+use App\Http\Controllers\vendas\PedidosController;
+use App\Http\Controllers\vendas\NfSaidaController;
+use App\Http\Controllers\vendas\ControlEstoqueController;
+use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Session;
+use App\Http\Controllers\Auth\AuthenticatedSessionController;
+use App\Http\Controllers\LoginController;
+use App\Http\Controllers\nfe_focus\NfeController;
+use App\Http\Controllers\vendas\MDFController;
+use App\Http\Controllers\vendas\PropostaController;
+
+/*
+|--------------------------------------------------------------------------
+| Web Routes
+|--------------------------------------------------------------------------
+|
+| Here is where you can register web routes for your application. These
+| routes are loaded by the RouteServiceProvider and all of them will
+| be assigned to the "web" middleware group. Make something great!
+|
+*/
+
+/*Route::get('/', function () {
+    return redirect()->route('index');
+})->name('/');
+
+Route::prefix('dashboard')->group(function () {
+    Route::view('index', 'dashboard.index')->name('index');
+    Route::view('dashboard-02', 'dashboard.dashboard-02')->name('dashboard-02');
+    Route::view('dashboard-03', 'dashboard.dashboard-03')->name('dashboard-03');
+    Route::view('dashboard-04', 'dashboard.dashboard-04')->name('dashboard-04');
+    Route::view('dashboard-05', 'dashboard.dashboard-05')->name('dashboard-05');
+});*/
+//login 
+Route::get('/', [LoginController::class, 'index'])->name('login.index');
+
+
+/*Route::get('/', function () {
+    //Route::get('login', [AuthenticatedSessionController::class, 'create'])->name('login');
+    return view('auth.login');
+});*/
+
+Route::get('/index', function () {
+    return view('index');
+})->name('index');
+
+Route::middleware('auth')->group(function () {
+    Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
+    Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
+    Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
+});
+
+
+
+Route::prefix('estoque')->group(function () {
+    Route::get('/fornecedores', [FornecedoresController::class, 'index'])->name('fornecedores');
+    Route::get('/produtos', [ProdutosController::class, 'index'])->name('produtos');
+    Route::view('pdv', 'estoque.pdv')->name('pdv');
+    Route::view('transportadora', 'estoque.transportadora')->name('transportadora');
+    Route::view('relatorios', 'estoque.relatorios')->name('relatorios');
+});
+
+
+Route::get('/fornecedores/new-fornecedores', [FornecedoresController::class, 'newFornecedores'])->name('fornecedores.new-fornecedores');
+Route::post('/fornecedores/create-fornecedores', [FornecedoresController::class, 'createFornecedores'])->name('fornecedores.create-fornecedores');
+Route::get('/fornecedores/edit-fornecedores/{id}', [FornecedoresController::class, 'editFornecedores'])->name('fornecedores.edit-fornecedores');
+Route::post('/fornecedores/update-fornecedores', [FornecedoresController::class, 'updateFornecedores'])->name('fornecedores.update-fornecedores');
+Route::get('/fornecedores/delete-fornecedores/{id}', [FornecedoresController::class, 'deleteFornecedores'])->name('fornecedores.delete-fornecedores');
+Route::patch('/fornecedores/delete-fornecedores-confirm/{id}', [FornecedoresController::class, 'deleteFornecedoresConfirm'])->name('fornecedores.delete-fornecedores-confirm');
+Route::get('/fornecedores/historico-fornecedores', [FornecedoresController::class, 'historicoFornecedores'])->name('fornecedores.historico-fornecedores');
+
+
+
+Route::get('/produtos/new-produtos', [ProdutosController::class, 'newProdutos'])->name('produtos.new-produtos');
+Route::post('/produtos/create-produtos', [ProdutosController::class, 'createProdutos'])->name('produtos.create-produtos');
+Route::get('/produtos/edit-produtos/{id}', [ProdutosController::class, 'editProdutos'])->name('produtos.edit-produtos');
+Route::post('/produtos/update-produtos', [ProdutosController::class, 'updateProdutos'])->name('produtos.update-produtos');
+Route::get('/produtos/delete-produtos/{id}', [ProdutosController::class, 'deleteProdutos'])->name('produtos.delete-produtos');
+Route::patch('/produtos/update-status/{id}', [ProdutosController::class, 'updateStatus'])->name('produtos.update-status');
+Route::get('/produtos/lanc-produtos/{id}', [ProdutosController::class, 'lancProdutos'])->name('produtos.lanc-produtos');
+Route::post('/produtos/create-lanc', [ProdutosController::class, 'createLanc'])->name('produtos.create-lanc');
+Route::get('/produtos/transDep-produtos', [ProdutosController::class, 'Transferencia_Deposito']);
+
+
+
+//VENDAS/SAIDA
+
+Route::get('/pedidos', [PedidosController::class, 'index'])->name('pedidos');
+Route::get('/pedidos/new-pedidos', [PedidosController::class, 'newPedidos'])->name('pedidos.new-pedidos');
+Route::post('/pedidos/create-pedidos', [PedidosController::class, 'createPedidos'])->name('pedidos.create-pedidos');
+Route::get('/pedidos/edit-pedidos/{id}', [PedidosController::class, 'editPedidos'])->name('pedidos.edit-pedidos');
+Route::post('/pedidos/update-pedidos', [PedidosController::class, 'updatePedidos'])->name('pedidos.update-pedidos');
+Route::get('/pedidos/historico-pedidos', [PedidosController::class, 'historicoPedidos'])->name('historico-pedidos');
+Route::patch('/pedidos/update-status/{id}', [PedidosController::class, 'updateStatus'])->name('pedidos.update-status');
+Route::get('/pedidos/detalhesProd', [PedidosController::class, 'verificaDadosProd']);
+Route::get('/pedidos/visualizar-pedidos/{id}', [PedidosController::class, 'visualizarPedidos'])->name('pedidos.visualizar-pedidos');
+Route::get('/pedidos/detalhesEst', [PedidosController::class, 'verificaEstoque']);
+Route::get('/pedidos/os-pedidos/{id}', [PedidosController::class, 'abrirOS'])->name('pedidos.OS-pedidos');
+Route::get('/pedidos/lancEst-pedidos', [PedidosController::class, 'LancarEstoque']);
+
+
+
+Route::get('/nfsaida', [NfSaidaController::class, 'index'])->name('nfsaida');
+Route::get('/nfsaida/new-nfsaida', [NfSaidaController::class, 'newNfsaida'])->name('nfsaida.new-nfsaida');
+Route::post('/nfsaida/create-nfsaida', [NfSaidaController::class, 'createNfsaida'])->name('nfsaida.create-nfsaida');
+
+
+Route::get('/mdf', [MDFController::class, 'index'])->name('mdf');
+Route::get('/mdf/new-mdf', [MDFController::class, 'newMdf'])->name('mdf.new-mdf');
+Route::post('/mdf/create-mdf', [MDFController::class, 'createMdf'])->name('mdf.create-mdf');
+
+
+
+Route::get('/control_estoque', [ControlEstoqueController::class, 'index'])->name('control_estoque');
+Route::get('/control_estoque/new-pedidos', [ControlEstoqueController::class, 'newControlEstoque'])->name('control_estoque.new-control_estoque');
+Route::post('/control_estoque/create-pedidos', [ControlEstoqueController::class, 'createControlEstoque'])->name('control_estoque.create-control_estoque');
+Route::get('/control_estoque/depositos', [ControlEstoqueController::class, 'indexDep'])->name('control_estoque.depositos');
+Route::post('/control_estoque/create-dep', [ControlEstoqueController::class, 'createDep'])->name('control_estoque.create-dep');
+
+Route::get('/proposta', [PropostaController::class, 'index'])->name('proposta');
+Route::get('/proposta/new-proposta', [PropostaController::class, 'newProposta'])->name('proposta.new-proposta');
+Route::post('/proposta/create-proposta', [PropostaController::class, 'createProposta'])->name('proposta.create-proposta');
+
+
+Route::prefix('authentication')->group(function () {
+    Route::view('login', 'authentication.login')->name('login');
+    Route::view('login-one', 'authentication.login-one')->name('login-one');
+});
+
+
+Route::prefix('dashboard')->group(function () {
+    //Route::view('index', 'dashboard.index')->name('index');
+    Route::view('dashboard-02', 'dashboard.dashboard-02')->name('dashboard-02');
+    Route::view('dashboard-03', 'dashboard.dashboard-03')->name('dashboard-03');
+    Route::view('dashboard-04', 'dashboard.dashboard-04')->name('dashboard-04');
+    Route::view('dashboard-05', 'dashboard.dashboard-05')->name('dashboard-05');
+});
+
+require __DIR__ . '/auth.php';

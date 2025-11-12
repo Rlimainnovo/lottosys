@@ -1,0 +1,409 @@
+/* bemImobilizados.js (PJAX + rotas novas + fixes idempotentes) */
+(function ($) {
+  "use strict";
+
+  // ---- Rotas alinhadas ao grupo /supplychain/bens-imobilizados ----
+  const R    = window.SC_ROUTES || {};
+  const BASE = R.bensBase || '/supplychain/bens-imobilizados';
+
+  // Páginas (HTML via PJAX)
+  const ROUTE_INDEX  = R.bensIndex  || BASE;               // GET /
+  const ROUTE_CREATE = R.bensCreate || `${BASE}/create`;   // GET /create
+
+  // Dados/Ações
+  const ROUTE_DATA   = R.bensData   || `${BASE}/datatable`;       // GET /datatable
+  const ROUTE_STORE  = R.bensStore  || BASE;                      // POST /
+  const ROUTE_SHOW   = (id) => (R.bensShow   ? R.bensShow.replace('__ID__', id)   : `${BASE}/${id}`);        // GET /{id}
+  const ROUTE_UPDATE = (id) => (R.bensUpdate ? R.bensUpdate.replace('__ID__', id) : `${BASE}/${id}`);        // PUT /{id}
+  const ROUTE_TOGGLE = (id) => (R.bensToggle ? R.bensToggle.replace('__ID__', id) : `${BASE}/${id}/status`); // PATCH /{id}/status
+
+  const CSRF = $('meta[name="csrf-token"]').attr('content') || '';
+
+  // ---------------------------------------------------------------------------
+  //  Detalhe (linha expandida)
+  // ---------------------------------------------------------------------------
+  function format_bens(d) {
+    return `
+      <table class="table table-inverse table-striped">
+        <thead>
+          <tr>
+            <th>Medida</th><th>Qtd Peças</th><th>Valor Unidade</th><th>Valor Total</th>
+            <th>Data Aquisição</th><th>Data Ativação</th><th>Documento Fiscal</th><th>XML Fiscal</th>
+            <th>Uso do Bem</th><th>Centro de Custo</th><th>Local Inicial</th><th>Local Atual</th><th>Observação</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>${d.medida ?? ''}</td>
+            <td>${d.qtd_pcs ?? ''}</td>
+            <td>${d.valo_unid ?? ''}</td>
+            <td>${d.valor_total ?? ''}</td>
+            <td>${d.data_aquisicao ?? ''}</td>
+            <td>${d.data_ativacao ?? ''}</td>
+            <td>${d.doc_fiscal ?? ''}</td>
+            <td>${d.xml_fiscal ?? ''}</td>
+            <td>${d.uso_do_bem ?? ''}</td>
+            <td>${d.centro_custo ?? d.nome_centro_custo ?? ''}</td>
+            <td>${d.local_inicial ?? ''}</td>
+            <td>${d.local_atual ?? ''}</td>
+            <td>${d.obs ?? ''}</td>
+          </tr>
+        </tbody>
+      </table>`;
+  }
+
+  // ---------------------------------------------------------------------------
+  //  DataTable — instância única e sem duplicar toolbar/handlers
+  // ---------------------------------------------------------------------------
+  let bensDT = null;
+
+  function bindRowEvents($tbl, dt) {
+    // limpa e reanexa sempre que (re)usarmos a tabela
+    $tbl.off('click', 'td.details-control')
+        .on('click', 'td.details-control', function () {
+          const tr = $(this).closest('tr');
+          const row = dt.row(tr);
+          if (row.child.isShown()) { row.child.hide(); tr.removeClass('shown'); }
+          else { row.child(format_bens(row.data())).show(); tr.addClass('shown'); }
+        });
+
+    $tbl.off('click', '.link-editar')
+        .on('click', '.link-editar', function () {
+          const id = $(this).data('id');
+          const url_edit = ROUTE_SHOW(id);
+          fetch(url_edit, { headers: { 'X-PJAX': 'true' } })
+            .then(r => r.text())
+            .then(html => {
+              const c = document.querySelector('#retorno_cad_bens');
+              if (!c) return;
+              c.innerHTML = html;
+              $("#textoTituloViewBens").text('Visualizar - Bens Imobilizados');
+              const btn = document.getElementById('btn_bens');
+              if (btn) btn.style.display = 'none';
+              document.dispatchEvent(new CustomEvent('sc:screen:ready'));
+            })
+            .catch(err => Swal.fire("Erro", `Erro ao carregar a edição: ${err}`, "error"));
+        });
+
+    $tbl.off('change', '.js-bem-toggle')
+        .on('change', '.js-bem-toggle', function () {
+          const id = $(this).data('id');
+          const checked = this.checked;
+          const novoStatus = checked ? 1 : 2;
+          const textswal = checked ? "Ativo" : "Inativo";
+
+          Swal.fire({
+            title: "Você tem Certeza ?",
+            text: "Este Bem ficará " + textswal,
+            icon: "warning",
+            showCancelButton: true,
+            confirmButtonColor: "#16C7F9",
+            cancelButtonColor: "#FC4438",
+            confirmButtonText: "Sim, " + textswal,
+          }).then((result) => {
+            if (!result.isConfirmed) {
+              this.checked = !checked;
+              return;
+            }
+            $.ajax({
+              type: "PATCH",
+              url: ROUTE_TOGGLE(id),
+              headers: { 'X-CSRF-TOKEN': CSRF },
+              data: { status: novoStatus },
+            }).done(() => {
+              Swal.fire({ title:"Sucesso!", icon:"success", timer:1000, showConfirmButton:false });
+              dt.ajax.reload(null, false);
+            }).fail(() => {
+              Swal.fire({ title:"Erro!", text:"Ocorreu um erro ao salvar os dados.", icon:"error" });
+              this.checked = !checked;
+            });
+          });
+        });
+  }
+
+  function initGrid() {
+    const $tbl = $('#bens_imobilizados');
+    if (!$tbl.length) return;
+
+    // 1) Se já existe nossa instância e a tabela continua viva → só recarrega e reanexa handlers
+    if (bensDT && $.fn.DataTable.isDataTable($tbl)) {
+      bensDT.ajax.url(ROUTE_DATA).load(null, false);
+      bindRowEvents($tbl, bensDT);
+      return;
+    }
+
+    // 2) Se algum script global já inicializou, reaproveite a instância existente
+    if ($.fn.DataTable.isDataTable($tbl)) {
+      bensDT = $tbl.DataTable();
+      bensDT.ajax.url(ROUTE_DATA).load(null, false);
+      bindRowEvents($tbl, bensDT);
+      return;
+    }
+
+    // 3) Criar a instância (apenas uma vez)
+    bensDT = $tbl.DataTable({
+      destroy: true,                               // paraquedas contra inicializações externas
+      ajax: { url: ROUTE_DATA, dataSrc: 'bensImob' },
+
+      layout: {
+        topStart: {
+          buttons: [
+            { extend: "csv",   className: "btn btn-outline-primary",
+              title: 'Relatorio Bens Imobilizados', exportOptions: { columns: ".exportable" } },
+            { extend: "excel", className: "btn btn-outline-primary",
+              title: 'Relatorio Bens Imobilizados', exportOptions: { columns: ".exportable" } },
+          ],
+        },
+        topEnd: { search: { placeholder: "Search here..." } },
+      },
+
+      columns: [
+        { orderable:false, data:null, defaultContent:"", className:"details-control" }, // 0 (não exporta)
+        { data:"id", className:"exportable" },                                          // 1
+        { data:"anexo",
+          render:(data)=>`<div class="light-product-box"><img class="img-fluid" src="/storage/bens/${data}" alt="Imagem" style="width:30%;"></div>` }, // 2 img
+        { data:"num_patrimonio", className:"exportable" },                              // 3
+        { data:"desc_produto",   className:"exportable" },                              // 4
+        { data:"grupo",          className:"exportable" },                              // 5
+        { data:"created_at",     className:"exportable" },                              // 6
+        { data:"status", className:"exportable", render:(d)=> (Number(d)===2?'Inativo':'Ativo') }, // 7
+        { data:null, orderable:false,
+          createdCell: function (td, cellData, rowData) {
+            const eye = `
+              <a href="javascript:void(0)" class="link-editar me-2" data-id="${rowData.id}">
+                <i data-bs-toggle="tooltip" data-bs-placement="top" title="Visualizar"
+                   class="fa-solid fa-eye" style="font-size:20px;"></i>
+              </a>`;
+            const checked = Number(rowData.status) === 1 ? 'checked' : '';
+            const toggle = `
+              <label class="switch mb-0">
+                <input type="checkbox" class="js-bem-toggle" data-id="${rowData.id}" ${checked}>
+                <span class="switch-state bg-primary"></span>
+              </label>`;
+            $(td).html(Number(rowData.status) === 2
+              ? `<div class="common-align gap-2 justify-content-start"><div class="d-flex"><div class="text-end icon-state">${toggle}</div></div></div>`
+              : `<div class="common-align gap-2 justify-content-start">${eye}<div class="d-flex"><div class="text-end icon-state">${toggle}</div></div></div>`
+            );
+          }
+        },
+
+        // ocultas exportáveis
+        { title:"Medida",            data:"medida",            visible:false, className:"exportable" },
+        { title:"Qtd Peças",         data:"qtd_pcs",           visible:false, className:"exportable" },
+        { title:"Valor Unidade",     data:"valo_unid",         visible:false, className:"exportable" },
+        { title:"Valor Total",       data:"valor_total",       visible:false, className:"exportable" },
+        { title:"Data da Aquisição", data:"data_aquisicao",    visible:false, className:"exportable" },
+        { title:"Data Ativação",     data:"data_ativacao",     visible:false, className:"exportable" },
+        { title:"Documento Fiscal",  data:"doc_fiscal",        visible:false, className:"exportable" },
+        { title:"Xml Fiscal",        data:"xml_fiscal",        visible:false, className:"exportable" },
+        { title:"Uso do bem",        data:"uso_do_bem",        visible:false, className:"exportable" },
+        { title:"Centro de Custo",   data:"nome_centro_custo", visible:false, className:"exportable" },
+        { title:"Local Inicial",     data:"local_inicial",     visible:false, className:"exportable" },
+        { title:"Local Atual",       data:"local_atual",       visible:false, className:"exportable" },
+        { title:"Observação",        data:"obs",               visible:false, className:"exportable" }
+      ],
+
+      order: [[1, "asc"]],
+      scrollCollapse: true,
+      searching: true,
+      pageLength: 10,
+      responsive: false,
+      lengthMenu: [10, 15, 20, 25],
+      autoWidth: false,
+      language: { url: '//cdn.datatables.net/plug-ins/1.13.6/i18n/pt-BR.json' },
+    });
+
+    bindRowEvents($tbl, bensDT);
+  }
+
+  // ---------------------------------------------------------------------------
+  //  Helpers de formulário
+  // ---------------------------------------------------------------------------
+  function limparValor(valor) {
+    return parseFloat(String(valor || '').replace(/\./g, '').replace(',', '.')) || 0;
+  }
+
+  function calcularTotalItem() {
+    const qtd  = parseFloat(document.getElementById('qtdpecas')?.value) || 0;
+    const valorStr = document.getElementById('valoruni')?.value || '0';
+    const valorUnit = limparValor(valorStr);
+    const total = qtd * valorUnit;
+    if (!isNaN(total)) {
+      document.getElementById('valortot').value =
+        total.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+             .replace('R$', '').trim();
+    }
+  }
+
+  document.addEventListener("input", function (event) {
+    if (event.target.matches("[id^='qtdpecas'], [id^='valoruni']")) {
+      calcularTotalItem();
+    }
+  });
+
+  // Centro de custo
+  window.selecionacusto = function () {
+    const uso_do_bem = document.querySelector('input[name="rdo-ani"]:checked').value;
+    $.ajax({
+      url: "pegar_centro_custo",
+      type: "GET",
+      dataType: 'json',
+      data: { uso_do_bem },
+      success: function (data) {
+        const ccusto = data.ccusto || [];
+        const selectbox = $('#centro_custo').empty();
+        if (!ccusto.length) {
+          $('<option>').val(0).text('Não possui Centro de Custo Cadastrado').appendTo(selectbox);
+        } else {
+          $.each(ccusto, function (i, d) {
+            $('<option>').val(d.id).text(d.codigo + ' - ' + d.nome_centro_custo).appendTo(selectbox);
+          });
+        }
+      },
+      error: function () { alert("error"); }
+    });
+  };
+
+  // ---------------------------------------------------------------------------
+  //  Navegação (PJAX)
+  // ---------------------------------------------------------------------------
+  window.CadBens = function () {
+    fetch(ROUTE_CREATE, { headers: { 'X-PJAX': 'true' } })
+      .then(r => r.text())
+      .then(html => {
+        const c = document.querySelector('#retorno_cad_bens');
+        if (!c) return;
+        c.innerHTML = html;
+        document.dispatchEvent(new CustomEvent('sc:screen:ready'));
+      });
+  };
+
+  window.VoltarBens = function () {
+    fetch(ROUTE_INDEX, { headers: { 'X-PJAX': 'true' } })
+      .then(r => r.text())
+      .then(html => {
+        const c = document.querySelector('#retorno_cad_bens');
+        if (!c) return;
+        c.innerHTML = html;
+        document.dispatchEvent(new CustomEvent('sc:screen:ready'));
+      });
+  };
+
+  // ---------------------------------------------------------------------------
+  //  Submit (create/update)
+  // ---------------------------------------------------------------------------
+  window.cad_bensimobilizados = function () {
+    const form = $('#formbensImobilizados');
+    if (!form[0].checkValidity()) { form.addClass('was-validated'); return; }
+
+    const uso_do_bem = document.querySelector('input[name="rdo-ani"]:checked').value;
+
+    Swal.fire({ title: "Tem certeza?", icon: "warning", showCancelButton: true, confirmButtonText: "Salvar!" })
+      .then((result) => {
+        if (!result.isConfirmed) return;
+
+        const formData = new FormData(form[0]);
+        formData.append('uso_do_bem', uso_do_bem);
+        const imagem = $('#imagem')[0]?.files?.[0];
+        if (imagem) formData.append('imagem', imagem);
+
+        $.ajax({
+          type: "POST",
+          url: ROUTE_STORE,
+          headers: { 'X-CSRF-TOKEN': CSRF },
+          data: formData,
+          processData: false,
+          contentType: false,
+          success: function () {
+            Swal.fire({ icon:"success", title:"Sucesso!", timer:1000, showConfirmButton:false })
+              .then(()=>VoltarBens());
+          },
+          error: function (xhr) {
+            if (xhr.status === 422) {
+              const errors = xhr.responseJSON?.errors || {};
+              const mensagens = Object.values(errors).map(a => a[0]).join('\n');
+              alert('Erros de validação:\n' + mensagens);
+            }
+          }
+        });
+      });
+  };
+
+  window.inicializarEditValidacao = function () {
+    const form = $('#formeditbensImobilizados');
+    if (!form[0].checkValidity()) { form.addClass('was-validated'); return; }
+
+    const uso_do_bem = document.querySelector('input[name="rdo-ani"]:checked').value;
+
+    Swal.fire({ title: "Tem certeza?", icon: "warning", showCancelButton: true, confirmButtonText: "Salvar!" })
+      .then((result) => {
+        if (!result.isConfirmed) return;
+
+        const formData = new FormData(form[0]);
+        formData.append('uso_do_bem', uso_do_bem);
+
+        const id = $('#id').val();
+        formData.append('_method', 'PUT');   // override → PUT /{id}
+
+        const imagem = $('#imagem')[0]?.files?.[0];
+        if (imagem) formData.append('imagem', imagem);
+
+        $.ajax({
+          type: "POST", // POST + _method=PUT
+          url: ROUTE_UPDATE(id),
+          headers: { 'X-CSRF-TOKEN': CSRF },
+          data: formData,
+          processData: false,
+          contentType: false,
+          success: function () {
+            Swal.fire({ title:"Sucesso!", text:"Bem atualizado com sucesso!", icon:"success", timer:1000, showConfirmButton:false })
+              .then(()=>VoltarBens());
+          },
+          error: function () {
+            Swal.fire({ title:"Erro!", text:"Ocorreu um erro ao salvar os dados.", icon:"error", showConfirmButton:true });
+          }
+        });
+      });
+  };
+
+  // ---------------------------------------------------------------------------
+  //  Habilitar edição (view -> edit)
+  // ---------------------------------------------------------------------------
+  window.AcessarEditBens = function () {
+    $("#npatrimonio").prop('readonly', false);
+    $("#uso_do_bem").prop('readonly', false);
+    $("#tipo_produto").prop('disabled', false);
+    $("#desc_produto").prop('readonly', false);
+    $("#imagem").prop('disabled', false);
+    $("#medida").prop('disabled', false);
+    $("#qtdpecas").prop('readonly', false);
+    $("#valoruni").prop('readonly', false);
+    $("#valortot").prop('readonly', false);
+    $("#data_aquisicao").prop('readonly', false);
+    $("#data_ativ").prop('readonly', false);
+    $("#doc_fiscal").prop('readonly', false);
+    $("#xml_fiscal").prop('readonly', false);
+    $("#local_inicial").prop('readonly', false);
+    $("#centro_custo").prop('disabled', false);
+    $("#local_atual").prop('readonly', false);
+    $("#obs").prop('readonly', false);
+    $("#edo-ani,#edo-ani1,#edo-ani2").prop('disabled', false);
+
+    $("#textoTituloViewBens").remove();
+    $("#textoTituloEditBEns").append('Editar - Bens Imobilizados');
+
+    document.getElementById('btn_altera_bens').style.display = 'none';
+    document.getElementById('btn_bens').style.display = '';
+  };
+
+  // (opcional) outras abas que você já tinha
+  $("#trash-pill-tab").click(function () {
+    $("#retorno_prods").load('produtos_index');
+  });
+
+  // Inicializa a grid quando a parcial chega via PJAX
+  document.addEventListener('sc:screen:ready', initGrid);
+  // Fallback: se a tabela já estiver no DOM (acesso direto)
+  $(initGrid);
+
+})(jQuery);

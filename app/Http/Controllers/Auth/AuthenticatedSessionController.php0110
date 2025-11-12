@@ -1,0 +1,89 @@
+<?php
+
+namespace App\Http\Controllers\Auth;
+
+use App\Http\Controllers\Controller;
+use App\Http\Requests\Auth\LoginRequest;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\View\View;
+
+class AuthenticatedSessionController extends Controller
+{
+    /**
+     * GET /login – Exibe a tela de login
+     */
+    public function create(): View
+    {
+        return view('auth.login');
+    }
+
+    /**
+     * POST /login – Autentica
+     * Aceita:
+     *  - Navegador normal (HTML)
+     *  - AJAX/Fetch (expectsJson) → responde JSON
+     */
+    public function store(LoginRequest $request): RedirectResponse|\Illuminate\Http\JsonResponse
+    {
+        // Permite 'senha' ou 'password' vindos do form
+        $email    = $request->input('email');
+        $password = $request->input('password', $request->input('senha'));
+        $remember = $request->boolean('remember');
+
+        // Validação básica (LoginRequest pode já validar email/password; mantemos por segurança)
+        $request->merge(['password' => $password]);
+        $request->validate([
+            'email'    => ['required', 'email'],
+            'password' => ['required'],
+        ], [], [
+            'email'    => 'E-mail',
+            'password' => 'Senha',
+        ]);
+
+        // Tenta autenticar
+        if (Auth::attempt(['email' => $email, 'password' => $password], $remember)) {
+            $request->session()->regenerate();
+
+            $redirect = session('url.intended', route('supplychain.index')); // <-- AQUI!
+
+            if ($request->expectsJson()) {
+                return response()->json(['ok' => true, 'redirect' => $redirect], 200);
+            }
+            return redirect()->intended($redirect);
+        }
+
+        // Falha de credenciais
+        if ($request->expectsJson()) {
+            return response()->json([
+                'ok'      => false,
+                'message' => 'E-mail ou senha inválidos.',
+            ], 422);
+        }
+
+        return back()
+            ->withErrors(['email' => 'As credenciais fornecidas estão incorretas.'])
+            ->onlyInput('email');
+    }
+
+    /**
+     * POST /logout – Desloga e invalida a sessão
+     */
+    public function destroy(Request $request): RedirectResponse|\Illuminate\Http\JsonResponse
+    {
+        Auth::guard('web')->logout();
+
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'ok'       => true,
+                'redirect' => route('login'),
+            ], 200);
+        }
+
+        return redirect()->route('login');
+    }
+}

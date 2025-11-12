@@ -1,0 +1,725 @@
+$(function () {
+    "use strict";
+
+    $(document).ready(function () {
+
+        const routeEditarBase = window.routeEditarBase;
+
+        $("#inbox-pill-tab").click(function () {
+
+
+            $("#retorno_cad_bens").load('bens_imobilizados_index', function () {
+
+                // Esse código só roda DEPOIS da view ser carregada
+                $.ajax({
+                    type: 'GET',
+                    url: 'detalhes-bensimobilizados',
+                    dataType: 'json',
+                    cache: false,
+                    success: function (result) {
+                        var newData = $.map(result.bensImob, function (el) {
+                            return el;
+                        });
+
+                        var ct = $('#API-child-row').DataTable({
+                            data: newData,
+                            columns: [{
+                                className: "details-control",
+                                orderable: false,
+                                data: null,
+                                defaultContent: "",
+                            },
+                            {
+                                data: "id"
+                            },
+                            {
+                                data: "anexo",
+                                render: function (data, type, row, meta) {
+                                    return ` <div class="light-product-box"><img src="/storage/bens/${data}" alt="Imagem" style="width: 30%; height: auto;"></div>`;
+                                }
+                            },
+                            {
+                                data: "num_patrimonio"
+                            },
+                            {
+                                data: "desc_produto"
+                            },
+                            {
+                                data: "tipo_produto"
+                            },
+                            {
+                                data: "created_at"
+                            },
+                            {
+                                data: "status",
+                                render: function (data, type, row, meta) {
+                                    if (data == 2) {
+                                        return `Inativo`;
+                                    } else {
+                                        return `Ativo`;
+                                    }
+                                    //console.log(data);                                       
+                                }
+                            },
+                            {
+                                data: null,
+                                createdCell: function (td, cellData, rowData, row, col) {
+
+                                    if (rowData.status == 2) {
+
+                                        $(td).html(`
+                                                    <div class="common-align gap-2 justify-content-start">
+                                                        <a href="javascript:void(0)" class="link-excluir" data-id="${rowData.id}" data-status="1">
+                                                        <div><i class="fa-solid fa-check" style="font-size:20px; font-size:20px; color: green;"></i>
+                                                        </div>
+                                                        </a> 
+                                                    </div>
+                                            `)
+
+                                    } else {
+
+                                        $(td).html(`
+                                                <div class="common-align gap-2 justify-content-start">
+                                                    <a href="javascript:void(0)" class="link-editar" data-id="${rowData.id}"><i class="icon-pencil-alt" style="font-size:20px;"></i></a>
+                                                    <a href="javascript:void(0)" class="link-excluir" data-id="${rowData.id}" data-status="2">
+                                                    <div class="approval-box">
+                                                    <i class="fa-solid fa-ban txt-danger" style="font-size:20px;"></i>
+                                                    </div>
+                                                    </a>
+                                                </div>
+                                               
+                                            `)
+                                    }
+
+
+                                    /*console.log(rowData.id);
+                                    $(td).html('<a href="{{ route("edit_bens_imobilizados",["id" => ' + rowData.id + ']) }}">Editar</a> | <a href="javascript:void(0)">Excluir</a>');*/
+                                }
+                            }
+                            ],
+                            order: [
+                                [1, "asc"]
+                            ],
+                            scrollCollapse: true,
+                            searchable: true,
+                            pageLength: 10,
+                            responsive: false,
+                            lengthMenu: [10, 15, 20, 25],
+                            details: false,
+                            autoWidth: false,
+                            layout: {
+                                topStart: {
+                                    buttons: [{
+                                        extend: "copy",
+                                        className: "btn btn-outline-primary", // Ensure only btn-secondary is applied
+                                    },
+                                    {
+                                        extend: "csv",
+                                        className: "btn btn-outline-primary",
+                                        title: 'Relatorio Bens Imobilizados',
+                                    },
+                                    {
+                                        extend: "excel",
+                                        className: "btn btn-outline-primary",
+                                        title: 'Relatorio Bens Imobilizados',
+                                    },
+                                    {
+                                        extend: "pdf",
+                                        className: "btn btn-outline-primary",
+                                        title: 'Relatorio Bens Imobilizados',
+                                    },
+                                    {
+                                        extend: "print",
+                                        className: "btn btn-outline-primary",
+                                        title: 'Relatorio Bens Imobilizados',
+                                    },
+                                    ],
+                                },
+                                topEnd: {
+                                    search: {
+                                        placeholder: "Search here...",
+                                    },
+                                },
+                            },
+                        });
+
+
+                        $("#API-child-row tbody").on("click", "td.details-control", function () {
+                            var tr = $(this).closest("tr");
+                            var row = ct.row(tr);
+
+                            if (row.child.isShown()) {
+                                row.child.hide();
+                                tr.removeClass("shown");
+                            } else {
+                                row.child(format_bens(row.data())).show();
+                                tr.addClass("shown");
+                            }
+                        });
+                    }
+                });
+
+            });
+        });
+
+
+        $("#trash-pill-tab").click(function () {
+            console.log('produtos');
+            $("#retorno_prods").load('produtos_index');
+
+        });
+
+
+        //aqui é para pegar o evento do link de editar ou delete
+
+
+        $(document).on('click', '.link-editar', function () {
+
+
+
+            alert('link-editarbens');
+            const id = $(this).data('id');
+            const url_edit = routeEditarBase.replace('__ID__', id);
+
+            $('#retorno_cad_bens').load(url_edit, function (response, status, xhr) {
+                if (status === "error") {
+                    alert("Erro ao carregar a edição: " + xhr.status + " " + xhr.statusText);
+                }
+            });
+        });
+
+        //aqui é para pegar o evento do link de editar ou delete
+        $(document).on('click', '.link-excluir', function () {
+
+            const id = $(this).data('id');
+            const status = $(this).data('status');
+            var textswal;
+
+            if (status == 2) {
+                textswal = "Inativo";
+            } else {
+                textswal = "Ativo";
+            }
+
+
+            console.log(status);
+
+            Swal.fire({
+                title: "você tem Certeza ?",
+                text: "Este Bem ficará " + textswal,
+                icon: "warning",
+                showCancelButton: true,
+                confirmButtonColor: "#16C7F9",
+                cancelButtonColor: "#FC4438",
+                confirmButtonText: "Sim, " + textswal,
+            }).then((result) => {
+                if (result.isConfirmed) {
+
+                    $.ajax({
+                        type: "GET",
+                        data: {
+                            id: id,
+                            status: status
+                        },
+                        url: "delete_bensimobilizados",
+                        success: function (data) {
+                            Swal.fire({
+                                title: "Sucesso!",
+                                text: "",
+                                icon: "success",
+                                timer: 1000,
+                                showConfirmButton: false
+                            }).then(() => {
+                                VoltarBens();
+                            });
+                            console.log(data.success);
+                        },
+                        error: function (error) {
+                            Swal.fire({
+                                title: "Erro!",
+                                text: "Ocorreu um erro ao salvar os dados.",
+                                icon: "error",
+                                showConfirmButton: true
+                            });
+                            console.log(error);
+                        }
+                    });
+                }
+            });
+
+
+        });
+
+    });
+
+
+});
+
+function CadBens() {
+    //alert('teste');
+    $("#retorno_cad_bens").load('bens_imobilizados_cad');
+}
+
+function format_bens(d) {
+    console.log(d);
+    // d is the original data object for the row
+    return `
+                <table class="table table-inverse table-striped">
+                 <thead>
+                    <tr>
+                        <th scope="col">Medida</th>
+                        <th scope="col">Qtd Peças</th>
+                        <th scope="col">Valor Unidade</th>
+                        <th scope="col">Valor Total</th>
+                        <th scope="col">Data Aquisição</th>
+                        <th scope="col">Data Ativação</th>
+                        <th scope="col">Documento Fiscal</th>
+                        <th scope="col">XML Fiscal</th>
+                        <th scope="col">Uso do Bem</th>
+                        <th scope="col">Centro de Custo</th>
+                        <th scope="col">Local Inicial</th>
+                        <th scope="col">Local Atual</th>
+                        <th scope="col">Observação</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>${d.medida}</td>
+                        <td>${d.qtd_pcs}</td>
+                        <td>${d.valo_unid}</td>
+                        <td>${d.valor_total}</td>
+                        <td>${d.data_aquisicao}</td>
+                        <td>${d.data_ativacao}</td>
+                        <td>${d.doc_fiscal}</td>
+                        <td>${d.xml_fiscal}</td>
+                        <td>${d.uso_do_bem}</td>
+                        <td>${d.centro_custo}</td>
+                        <td>${d.local_inicial}</td>
+                        <td>${d.local_atual}</td>
+                        <td>${d.obs}</td>
+                    </tr>
+                </tbody>
+               
+            </table>`;
+}
+
+
+function VoltarBens() {
+    const routeEditarBase = "{{ route('edit_bens_imobilizados', ['id' => '__ID__']) }}";
+    $("#retorno_cad_bens").load('bens_imobilizados_index', function () {
+
+        // Esse código só roda DEPOIS da view ser carregada
+        $.ajax({
+            type: 'GET',
+            url: 'detalhes-bensimobilizados',
+            dataType: 'json',
+            cache: false,
+            success: function (result) {
+                var newData = $.map(result.bensImob, function (el) {
+                    return el;
+                });
+
+                var ct = $('#API-child-row').DataTable({
+                    data: newData,
+                    columns: [{
+                        className: "details-control",
+                        orderable: false,
+                        data: null,
+                        defaultContent: "",
+                    },
+                    {
+                        data: "id"
+                    },
+                    {
+                        data: "anexo",
+                        render: function (data, type, row, meta) {
+                            return ` <div class="light-product-box"><img src="/storage/bens/${data}" alt="Imagem" style="width: 50px; height: auto;"></div>`;
+                        }
+                    },
+                    {
+                        data: "num_patrimonio"
+                    },
+                    {
+                        data: "desc_produto"
+                    },
+                    {
+                        data: "tipo_produto"
+                    },
+                    {
+                        data: "status",
+                        render: function (data, type, row, meta) {
+                            if (data == 2) {
+                                return `Inativo`;
+                            } else {
+                                return `Ativo`;
+                            }
+                            //console.log(data);                                       
+                        }
+                    },
+                    {
+                        data: null,
+                        createdCell: function (td, cellData, rowData, row, col) {
+
+                            if (rowData.status == 2) {
+
+                                $(td).html(`
+                                            <div class="common-align gap-2 justify-content-start">
+                                                <a href="javascript:void(0)" class="link-excluir" data-id="${rowData.id}" data-status="1">
+                                                <div><i class="fa-solid fa-check" style="font-size:20px; font-size:20px; color: green;"></i>
+                                                </div>
+                                                </a> 
+                                            </div>
+                                    `)
+
+                            } else {
+
+                                $(td).html(`
+                                        <div class="common-align gap-2 justify-content-start">
+                                            <a href="javascript:void(0)" class="link-editar" data-id="${rowData.id}"><i class="icon-pencil-alt" style="font-size:20px;"></i></a>
+                                            <a href="javascript:void(0)" class="link-excluir" data-id="${rowData.id}" data-status="2">
+                                            <div class="approval-box">
+                                            <i class="fa-solid fa-ban txt-danger" style="font-size:20px;"></i>
+                                            </div>
+                                            </a>
+                                        </div>
+                                    
+                                    `)
+                            }
+
+                            /*console.log(rowData.id);
+                            $(td).html('<a href="{{ route("edit_bens_imobilizados",["id" => ' + rowData.id + ']) }}">Editar</a> | <a href="javascript:void(0)">Excluir</a>');*/
+                        }
+                    }
+                    ],
+                    order: [
+                        [1, "asc"]
+                    ],
+                    scrollCollapse: true,
+                    searchable: true,
+                    pageLength: 10,
+                    responsive: false,
+                    lengthMenu: [10, 15, 20, 25],
+                    details: false,
+                    autoWidth: false,
+                    layout: {
+                        topStart: {
+                            buttons: [{
+                                extend: "copy",
+                                className: "btn btn-outline-primary", // Ensure only btn-secondary is applied
+                            },
+                            {
+                                extend: "csv",
+                                className: "btn btn-outline-primary",
+                                title: 'Relatorio Bens Imobilizados',
+                            },
+                            {
+                                extend: "excel",
+                                className: "btn btn-outline-primary",
+                                title: 'Relatorio Bens Imobilizados',
+                            },
+                            {
+                                extend: "pdf",
+                                className: "btn btn-outline-primary",
+                                title: 'Relatorio Bens Imobilizados',
+                            },
+                            {
+                                extend: "print",
+                                className: "btn btn-outline-primary",
+                                title: 'Relatorio Bens Imobilizados',
+                            },
+                            ],
+                        },
+                        topEnd: {
+                            search: {
+                                placeholder: "Search here...",
+                            },
+                        },
+                    },
+                });
+
+
+                $("#API-child-row tbody").on("click", "td.details-control", function () {
+                    var tr = $(this).closest("tr");
+                    var row = ct.row(tr);
+
+                    if (row.child.isShown()) {
+                        row.child.hide();
+                        tr.removeClass("shown");
+                    } else {
+                        row.child(format(row.data())).show();
+                        tr.addClass("shown");
+                    }
+                });
+            }
+        });
+
+    });
+
+}
+
+// pega o evento das quantidades
+document.addEventListener("input", function (event) {
+    //console.log('jsdhj');
+    if (event.target.matches("[id^='qtdpecas'], [id^='valoruni']")) {
+        calcularTotalItem(event.target);
+    }
+});
+
+
+function selecionacusto(element) {
+
+    var uso_do_bem = document.querySelector('input[name="rdo-ani"]:checked').value;
+
+    //alert(uso_do_bem);
+
+    $.ajax({
+        url: "pegar_centro_custo",
+        type: "GET",
+        dataType: 'json',
+        data: {
+            uso_do_bem: uso_do_bem
+        },
+        success: function (data) {
+
+            if (data != null) {
+
+                var ccusto = data.ccusto;
+                var selectbox = $('#centro_custo');
+                selectbox.find('option').remove();
+                $.each(ccusto, function (i, d) {
+                    $('<option>').val(d.id).text(d.codigo + '- ' + d.nome_centro_custo).appendTo(selectbox);
+                });
+            }
+
+            //console.log(data);
+
+        },
+        error: function (error) {
+            alert("error");
+        }
+    });
+
+}
+
+
+function calcularTotalItem(element) {
+    //let index = element.id.match(/\d+$/)[0];
+
+    let quantidade = document.getElementById('qtdpecas');
+    let valorUnitario = document.getElementById('valoruni');
+    let total = document.getElementById('valortot');
+
+    let qtd = parseFloat(quantidade.value) || 0;
+    let vlr = parseFloat(valorUnitario.value) || 0;
+
+    let resultado = qtd * vlr;
+
+    console.log(resultado);
+    total.value = resultado.toLocaleString("pt-BR", {
+        style: "currency",
+        currency: "BRL"
+    });
+}
+
+
+function cad_bensimobilizados(element) {
+
+    var uso_do_bem = document.querySelector('input[name="rdo-ani"]:checked').value;
+
+    // Captura os valores dos campos
+    var id = $("#id").val();
+    var num_patrimonio = $("#npatrimonio").val();
+    var imagem = $("#imagem").val();
+    var desc_produto = $("#desc_produto").val();
+    var tipo_produto = $("#tipo_produto").val();
+    var medida = $("#medida").val();
+    var qtd_pcs = $("#qtdpecas").val();
+    var valo_unid = $("#valoruni").val();
+    var valor_total = $("#valortot").val();
+    var data_aquisicao = $("#data_aquisicao").val();
+    var data_ativacao = $("#data_ativ").val();
+    var doc_fiscal = $("#doc_fiscal").val();
+    var xml_fiscal = $("#xml_fiscal").val();
+    var centro_custo = $("#centro_custo").val();
+    var local_inicial = $("#local_inicial").val();
+    var local_atual = $("#local_atual").val();
+    var obs = $("#obs").val();
+    var csrfToken = $('meta[name="csrf-token"]').attr('content');
+
+    // Validação de formulário
+    const form = $('#formbensImobilizados');
+    if (!form[0].checkValidity()) {
+        form.addClass('was-validated');
+        return;
+    }
+
+    Swal.fire({
+        title: "Tem certeza?",
+        icon: "warning",
+        showCancelButton: true,
+        confirmButtonText: "Salvar!",
+    }).then((result) => {
+        if (result.isConfirmed) {
+
+            var formData = new FormData();
+
+            // Adiciona todos os campos
+            formData.append('_token', csrfToken);
+            formData.append('id', id);
+            formData.append('num_patrimonio', num_patrimonio);
+            formData.append('uso_do_bem', uso_do_bem);
+            formData.append('desc_produto', desc_produto);
+            formData.append('tipo_produto', tipo_produto);
+            formData.append('medida', medida);
+            formData.append('qtd_pcs', qtd_pcs);
+            formData.append('valo_unid', valo_unid);
+            formData.append('valor_total', valor_total);
+            formData.append('data_aquisicao', data_aquisicao);
+            formData.append('data_ativacao', data_ativacao);
+            formData.append('doc_fiscal', doc_fiscal);
+            formData.append('xml_fiscal', xml_fiscal);
+            formData.append('centro_custo', centro_custo);
+            formData.append('local_inicial', local_inicial);
+            formData.append('local_atual', local_atual);
+            formData.append('obs', obs);
+
+            // Adiciona imagem manualmente
+            var imagem = $('#imagem')[0].files[0];
+            if (imagem) {
+                formData.append('imagem', imagem);
+            }
+
+            $.ajax({
+                type: "POST",
+                url: "create_bensimobilizados",
+                headers: {
+                    'X-CSRF-TOKEN': csrfToken
+                },
+                data: formData,
+                processData: false,
+                contentType: false,
+                success: function (data) {
+                    Swal.fire({
+                        title: "Sucesso!",
+                        text: "Bem atualizado com sucesso!",
+                        icon: "success",
+                        timer: 1000,
+                        showConfirmButton: false
+                    }).then(() => {
+                        VoltarBens();
+                    });
+                },
+                error: function (error) {
+                    Swal.fire({
+                        title: "Erro!",
+                        text: "Ocorreu um erro ao salvar os dados.",
+                        icon: "error",
+                        showConfirmButton: true
+                    });
+                }
+            });
+        }
+    });
+}
+
+function inicializarEditValidacao(element) {
+
+    var uso_do_bem = document.querySelector('input[name="rdo-ani"]:checked').value;
+
+    // Captura os valores dos campos
+    var id = $("#id").val();
+    var num_patrimonio = $("#npatrimonio").val();
+    var imagem = $("#imagem").val();
+    var desc_produto = $("#desc_produto").val();
+    var tipo_produto = $("#tipo_produto").val();
+    var medida = $("#medida").val();
+    var qtd_pcs = $("#qtdpecas").val();
+    var valo_unid = $("#valoruni").val();
+    var valor_total = $("#valortot").val();
+    var data_aquisicao = $("#data_aquisicao").val();
+    var data_ativacao = $("#data_ativ").val();
+    var doc_fiscal = $("#doc_fiscal").val();
+    var xml_fiscal = $("#xml_fiscal").val();
+    var centro_custo = $("#centro_custo").val();
+    var local_inicial = $("#local_inicial").val();
+    var local_atual = $("#local_atual").val();
+    var obs = $("#obs").val();
+    var csrfToken = $('meta[name="csrf-token"]').attr('content');
+
+    // Validação de formulário
+    const form = $('#formeditbensImobilizados');
+    if (!form[0].checkValidity()) {
+        form.addClass('was-validated');
+        return;
+    }
+
+    Swal.fire({
+        title: "Tem certeza?",
+        icon: "warning",
+        showCancelButton: true,
+        confirmButtonText: "Salvar!",
+    }).then((result) => {
+        if (result.isConfirmed) {
+
+            var formData = new FormData();
+
+            // Adiciona todos os campos
+            formData.append('_token', csrfToken);
+            formData.append('id', id);
+            formData.append('num_patrimonio', num_patrimonio);
+            formData.append('uso_do_bem', uso_do_bem);
+            formData.append('desc_produto', desc_produto);
+            formData.append('tipo_produto', tipo_produto);
+            formData.append('medida', medida);
+            formData.append('qtd_pcs', qtd_pcs);
+            formData.append('valo_unid', valo_unid);
+            formData.append('valor_total', valor_total);
+            formData.append('data_aquisicao', data_aquisicao);
+            formData.append('data_ativacao', data_ativacao);
+            formData.append('doc_fiscal', doc_fiscal);
+            formData.append('xml_fiscal', xml_fiscal);
+            formData.append('centro_custo', centro_custo);
+            formData.append('local_inicial', local_inicial);
+            formData.append('local_atual', local_atual);
+            formData.append('obs', obs);
+
+            // Adiciona imagem manualmente
+            var imagem = $('#imagem')[0].files[0];
+            if (imagem) {
+                formData.append('imagem', imagem);
+            }
+
+            $.ajax({
+                type: "POST",
+                url: "update_bens_imobilizados",
+                headers: {
+                    'X-CSRF-TOKEN': csrfToken
+                },
+                data: formData,
+                processData: false,
+                contentType: false,
+                success: function (data) {
+                    Swal.fire({
+                        title: "Sucesso!",
+                        text: "Bem atualizado com sucesso!",
+                        icon: "success",
+                        timer: 1000,
+                        showConfirmButton: false
+                    }).then(() => {
+                        VoltarBens();
+                    });
+                },
+                error: function (error) {
+                    Swal.fire({
+                        title: "Erro!",
+                        text: "Ocorreu um erro ao salvar os dados.",
+                        icon: "error",
+                        showConfirmButton: true
+                    });
+                }
+            });
+        }
+
+    });
+}
+
