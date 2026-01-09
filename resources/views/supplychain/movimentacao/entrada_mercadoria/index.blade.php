@@ -58,6 +58,7 @@
                                             <th>Depósito</th>
                                             <th>Galpão</th>
                                             <th>Local</th>
+                                            <th>Observação item</th>
                                             <th>Modo de Inclusão</th>
                                             <th>Status</th>
                                         </tr>
@@ -78,6 +79,7 @@
                                                 <td>{{ $row->deposito }}</td>
                                                 <td>{{ $row->galpao }}</td>
                                                 <td>{{ $row->local }}</td>
+                                                <td>{{ $row->obs_item }}</td>
                                                 <td>{{ ucfirst($row->modo_inclusao) }}</td>
                                                 <td>
                                                     @php $st = strtolower($row->status); @endphp
@@ -142,6 +144,7 @@
                                 <th>Depósito</th>
                                 <th>Galpão</th>
                                 <th>Local</th>
+                                <th>Observação</th> {{-- NOVO --}}
                             </tr>
                         </thead>
                         <tbody></tbody>
@@ -151,7 +154,7 @@
                                 <th id="mi-t-qtd">0</th>
                                 <th></th>
                                 <th id="mi-t-vtot">0,00</th>
-                                <th colspan="5"></th>
+                                <th colspan="6"></th> {{-- AJUSTADO: totaliza 13 colunas --}}
                             </tr>
                         </tfoot>
                     </table>
@@ -164,6 +167,7 @@
         </div>
     </div>
 </div>
+
 
 <style>
     #index_entradaMerc thead th {

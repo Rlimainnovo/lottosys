@@ -139,7 +139,6 @@ class MovimentacaoMercadoriasController extends Controller
         'l.id',
         DB::raw("$dateExpr as created_at"),
         'l.tipo',
-        // Inclui rótulos claros para TS/TE sem mexer no resto
         DB::raw("
               CASE
                 WHEN l.tipo = 'TS' THEN 'Transferência (Saída - Origem)'
@@ -193,11 +192,9 @@ class MovimentacaoMercadoriasController extends Controller
             "),
         DB::raw('pc.dt_pedido_compra as dt_pedido'),
 
-        // Fornecedor / Cliente e Documento (apenas via produto_fornecedor)
         DB::raw("COALESCE($fornNomesSql, 'não existe') as fornecedor_cliente"),
         DB::raw("COALESCE($fornDocsSql,  'não existe') as documento"),
 
-        // status do produto (para badge no front)
         DB::raw("$prodAtivoExpr as produto_ativo"),
         DB::raw("CASE WHEN ($prodAtivoExpr)=1 THEN 'Ativo' ELSE 'Inativo' END as status_label"),
       ]);
@@ -205,9 +202,6 @@ class MovimentacaoMercadoriasController extends Controller
     // período
     if ($de)  $q->whereDate(DB::raw($dateExpr), '>=', $de);
     if ($ate) $q->whereDate(DB::raw($dateExpr), '<=', $ate);
-
-    // >>> NÃO excluir TS/TE da visualização (removido o whereNotIn aqui)
-    // >>> NÃO aplicar filtro por tipo (removido if ($tipo) ...)
 
     // demais filtros
     if ($sku !== '') {
@@ -219,6 +213,11 @@ class MovimentacaoMercadoriasController extends Controller
     if ($galpao)   $q->where('l.galpao_id',   $galpao);
     if ($local)    $q->where('l.local_id',    $local);
     if ($pedido)   $q->where('l.id_pedido',   $pedido);
+
+    // >>> Apenas movimentos autorizados
+    if (Schema::hasColumn($table, 'autoriza')) {
+      $q->where('l.autoriza', 1);
+    }
 
     $q->orderByDesc(DB::raw($dateExpr))
       ->orderByDesc('l.id');
@@ -253,7 +252,7 @@ class MovimentacaoMercadoriasController extends Controller
     // demais filtros (sem filtro por tipo)
     if ($sku !== '') {
       $sum->join('produtos as p', 'p.id', '=', 'l.produto_id')
-        ->where('p.sku', $sku);
+          ->where('p.sku', $sku);
     } elseif ($produto) {
       $sum->where('l.produto_id', $produto);
     }
@@ -261,6 +260,11 @@ class MovimentacaoMercadoriasController extends Controller
     if ($galpao)   $sum->where('l.galpao_id',   $galpao);
     if ($local)    $sum->where('l.local_id',    $local);
     if ($pedido)   $sum->where('l.id_pedido',   $pedido);
+
+    // >>> Apenas movimentos autorizados nos totais
+    if (Schema::hasColumn($table, 'autoriza')) {
+      $sum->where('l.autoriza', 1);
+    }
 
     $totais = $sum->first();
 
@@ -469,6 +473,11 @@ class MovimentacaoMercadoriasController extends Controller
       if ($galpao)   $q->where('l.galpao_id',   $galpao);
       if ($local)    $q->where('l.local_id',    $local);
       if ($pedido)   $q->where('l.id_pedido',   $pedido);
+
+      // >>> Exporta somente movimentos autorizados
+      if (Schema::hasColumn($table, 'autoriza')) {
+        $q->where('l.autoriza', 1);
+      }
 
       $q->orderByDesc(DB::raw($dateExpr))
         ->orderByDesc('l.id');

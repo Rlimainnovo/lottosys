@@ -43,6 +43,22 @@
                     <input type="date" name="ate" class="form-control form-control-sm"
                         value="{{ now()->format('Y-m-d') }}">
                 </div>
+                <!-- NOVO: SKU (texto livre – o controller já filtra por igualdade) -->
+                <div>
+                    <label class="form-label mb-1 small">SKU</label>
+                    <input type="text" name="sku" id="mov-sku" class="form-control form-control-sm"
+                        placeholder="SKU exato">
+                </div>
+
+                <!-- NOVO: Produto (autocomplete) -->
+                <div class="position-relative" style="min-width:260px">
+                    <label class="form-label mb-1 small">Produto</label>
+                    <input type="text" id="mov-produto-busca" class="form-control form-control-sm"
+                        placeholder="Digite para pesquisar produto...">
+                    <input type="hidden" name="produto" id="mov-produto-id">
+                    <small id="mov-produto-chip" class="text-muted d-block"></small>
+                    <!-- popup do autocomplete será inserido aqui via JS -->
+                </div>
                 <button type="button" id="mov-buscar" class="btn btn-primary btn-sm">
                     <i class="bi bi-search"></i> Filtrar
                 </button>
@@ -100,6 +116,7 @@
     window.SC_ROUTES.mov = Object.assign({}, window.SC_ROUTES.mov, {
         data: @json(route('sc.mov.data')),
         export: @json(route('sc.mov.export'))
+        buscarProdutos: @json(route('sc.transferencias.buscar_produtos')) // ajuste o nome/alias
     });
 </script>
 

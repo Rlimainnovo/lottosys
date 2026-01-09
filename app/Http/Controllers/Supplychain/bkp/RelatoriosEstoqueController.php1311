@@ -1,0 +1,192 @@
+<?php
+
+namespace App\Http\Controllers\Supplychain;
+
+use App\Http\Controllers\Controller;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Carbon;
+
+class RelatoriosEstoqueController extends Controller
+{
+    /**
+     * Data inicial padrão: 01 de outubro do ano atual
+     */
+    private function dataInicioPadrao(): string
+    {
+        return now()->format('Y') . '-10-01';
+    }
+
+    /**
+     * 1) Relatório: Estoque por Produto (Entradas / Saídas / Disponível)
+     */
+    public function estoquePorProduto(Request $request)
+    {
+        $inicio = $request->input('inicio', $this->dataInicioPadrao());
+
+        $rows = DB::table('lancamento_estoque_nv as le')
+            ->join('produtos as p', 'p.id', '=', 'le.produto_id')
+            ->selectRaw("
+                p.id               AS produto_id,
+                p.sku,
+                p.nome_descricao   AS produto_nome,
+                SUM(CASE WHEN le.tipo = 'E' THEN le.qtd ELSE 0 END) AS entradas,
+                SUM(CASE WHEN le.tipo = 'S' THEN le.qtd ELSE 0 END) AS saidas,
+                SUM(
+                    CASE
+                        WHEN le.tipo = 'E' THEN le.qtd
+                        WHEN le.tipo = 'S' THEN -le.qtd
+                        ELSE 0
+                    END
+                ) AS disponivel
+            ")
+            ->where('le.autoriza', 1)
+            /*->where('le.data_movimento', '>=', $inicio)*/
+            ->groupBy('p.id', 'p.sku', 'p.nome_descricao')
+            ->havingRaw('entradas > 0 OR saidas > 0')
+            ->orderBy('p.nome_descricao', 'asc')
+            ->get();
+
+        return view('supplychain.relatorios.estoque_produto', [
+            'rows'   => $rows,
+            'inicio' => $inicio,
+        ]);
+    }
+
+    /**
+     * 2) Relatório: Estoque por Posição (Depósito / Galpão / Local)
+     */
+    public function estoquePorPosicao(Request $request)
+    {
+        $inicio      = $request->input('inicio', $this->dataInicioPadrao());
+        $depositoId  = $request->input('deposito_id');
+        $produtoId   = $request->input('produto_id');
+
+        $query = DB::table('lancamento_estoque_nv as le')
+            ->join('depositos as d', 'd.id', '=', 'le.deposito_id')
+            ->join('galpoes   as g', 'g.id', '=', 'le.galpao_id')
+            ->join('locais    as l', 'l.id', '=', 'le.local_id')
+            ->join('produtos  as p', 'p.id', '=', 'le.produto_id')
+            ->selectRaw("
+            d.id              AS deposito_id,
+            d.nome            AS deposito,
+            g.id              AS galpao_id,
+            g.nome            AS galpao,
+            l.id              AS local_id,
+            l.local           AS local,
+            l.rua             AS local_rua,
+            p.id              AS produto_id,
+            p.sku,
+            p.nome_descricao  AS produto_nome,
+
+            -- somas originais
+            SUM(CASE WHEN le.tipo = 'E' THEN le.qtd ELSE 0 END) AS entradas,
+            SUM(CASE WHEN le.tipo = 'S' THEN le.qtd ELSE 0 END) AS saidas,
+
+            -- NOVO: entrada exibida (para depósitos 4 e 7 copia as saídas)
+            CASE
+                WHEN d.id IN (4, 7) THEN
+                    SUM(CASE WHEN le.tipo = 'S' THEN le.qtd ELSE 0 END)
+                ELSE
+                    SUM(CASE WHEN le.tipo = 'E' THEN le.qtd ELSE 0 END)
+            END AS entradas_exib,
+
+            -- saldo real
+            SUM(
+                CASE
+                    WHEN le.tipo = 'E' THEN le.qtd
+                    WHEN le.tipo = 'S' THEN -le.qtd
+                    ELSE 0
+                END
+            ) AS disponivel
+        ")
+            ->where('le.autoriza', 1);
+        // ->where('le.data_movimento', '>=', $inicio);
+
+        if ($depositoId) {
+            $query->where('le.deposito_id', $depositoId);
+        }
+
+        if ($produtoId) {
+            $query->where('le.produto_id', $produtoId);
+        }
+
+        $rows = $query
+            ->groupBy(
+                'd.id',
+                'd.nome',
+                'g.id',
+                'g.nome',
+                'l.id',
+                'l.local',
+                'l.rua',
+                'p.id',
+                'p.sku',
+                'p.nome_descricao'
+            )
+            ->havingRaw('entradas > 0 OR saidas > 0')
+            ->orderBy('d.nome')
+            ->orderBy('g.nome')
+            ->orderBy('l.local')
+            ->orderBy('p.sku')
+            ->get();
+
+        return view('supplychain.relatorios.estoque_posicao', [
+            'rows'       => $rows,
+            'inicio'     => $inicio,
+            'depositoId' => $depositoId,
+            'produtoId'  => $produtoId,
+        ]);
+    }
+
+
+    /**
+     * 3) Relatório: Movimentos por Produto (Detalhado)
+     */
+    public function movimentosPorProduto(Request $request)
+    {
+        $inicio    = $request->input('inicio', $this->dataInicioPadrao());
+        $produtoId = $request->input('produto_id');
+
+        $query = DB::table('lancamento_estoque_nv as le')
+            ->join('depositos as d', 'd.id', '=', 'le.deposito_id')
+            ->join('galpoes   as g', 'g.id', '=', 'le.galpao_id')
+            ->join('locais    as l', 'l.id', '=', 'le.local_id')
+            ->join('produtos  as p', 'p.id', '=', 'le.produto_id')
+            ->select([
+                'le.id',
+                'le.data_movimento',
+                'le.created_at',
+                'le.tipo',
+                'le.qtd',
+                'd.id  as deposito_id',
+                'd.nome as deposito',
+                'g.id  as galpao_id',
+                'g.nome as galpao',
+                'l.id  as local_id',
+                'l.local as local',
+                'l.rua   as local_rua',
+                'p.id  as produto_id',
+                'p.sku',
+                'p.nome_descricao as produto_nome',
+            ])
+            ->where('le.autoriza', 1)
+            ->whereIn('le.tipo', ['E', 'S']); // só movimentos E/S
+
+        if ($produtoId) {
+            $query->where('le.produto_id', $produtoId);
+        }
+
+        $rows = $query
+            ->orderBy('p.sku')
+            ->orderBy('le.data_movimento')
+            ->orderBy('le.id')
+            ->get();
+
+        return view('supplychain.relatorios.movimentos_produto', [
+            'rows'      => $rows,
+            'inicio'    => $inicio,
+            'produtoId' => $produtoId,
+        ]);
+    }
+}

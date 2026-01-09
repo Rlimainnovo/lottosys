@@ -10,8 +10,9 @@
                             <div class="ph-icon d-none d-sm-inline-flex me-2"><i class="bi bi-box-seam"></i></div>
                             <div>
                                 <h1 class="page-title mb-0">Entrada de Mercadorias</h1>
-                                <div class="page-subtitle text-muted small">Lance entradas manualmente por pedido ou sem
-                                    pedido.</div>
+                                <div class="page-subtitle text-muted small">
+                                    Lance entradas manualmente por pedido ou sem pedido.
+                                </div>
                             </div>
                         </div>
 
@@ -34,7 +35,7 @@
                     <div class="card-body">
                         {{-- ===================== FORM ÚNICO ===================== --}}
                         <form id="formEntrada" method="POST" action="{{ route('entrada.store') }}"
-                            enctype="multipart/form-data">
+                              enctype="multipart/form-data">
                             @csrf
                             <input type="hidden" name="qtd_nota_manual" id="qtd_nota_manual">
 
@@ -93,13 +94,13 @@
                                     <div class="col-md-3">
                                         <label class="form-label">Número da Nota</label>
                                         <input type="text" name="numero_nota" id="numero_nota" class="form-control"
-                                            placeholder="Ex.: 12345">
+                                               placeholder="Ex.: 12345">
                                     </div>
 
                                     <div class="col-md-6">
                                         <label class="form-label">Conferido por</label>
                                         <input type="text" name="conferido_por" id="conferido_por"
-                                            class="form-control" value="{{ auth()->user()->name ?? '' }}" readonly>
+                                               class="form-control" value="{{ auth()->user()->name ?? '' }}" readonly>
                                     </div>
                                 </div>
 
@@ -110,17 +111,17 @@
                                         <div class="recent-table table-responsive custom-scrollbar">
                                             <table class="table table-sm align-middle" id="tblResumoPedido">
                                                 <thead>
-                                                    <tr>
-                                                        <th style="min-width:80px">ID Produto</th>
-                                                        <th>Nome Produto</th>
-                                                        <th style="min-width:120px">Qtd Pedido (Total)</th>
-                                                        <th style="min-width:160px">Lançar Qtd Nota (Total)</th>
-                                                        <th style="min-width:140px">Qtd Digitada (Detalhe)</th>
-                                                        <th style="min-width:120px">Diferença</th>
-                                                        <th style="min-width:160px">Depósito</th>
-                                                        <th style="min-width:160px">Galpão</th>
-                                                        <th style="min-width:160px">Local</th>
-                                                    </tr>
+                                                <tr>
+                                                    <th style="min-width:80px">ID Produto</th>
+                                                    <th>Nome Produto</th>
+                                                    <th style="min-width:120px">Qtd Pedido (Total)</th>
+                                                    <th style="min-width:160px">Lançar Qtd Nota (Total)</th>
+                                                    <th style="min-width:140px">Qtd Digitada (Detalhe)</th>
+                                                    <th style="min-width:120px">Diferença</th>
+                                                    <th style="min-width:160px">Depósito</th>
+                                                    <th style="min-width:160px">Galpão</th>
+                                                    <th style="min-width:160px">Local</th>
+                                                </tr>
                                                 </thead>
                                                 <tbody id="tbodyResumo"></tbody>
                                             </table>
@@ -135,14 +136,14 @@
                                         <div class="recent-table table-responsive custom-scrollbar">
                                             <table class="table" id="tblItensPedido">
                                                 <thead>
-                                                    <tr>
-                                                        <th style="min-width:80px">ID Produto</th>
-                                                        <th>Nome Produto</th>
-                                                        <th style="min-width:90px">Qtd Pedido</th>
-                                                        <th style="min-width:120px">Valor</th>
-                                                        <th style="min-width:130px">Nº Lote</th>
-                                                        <th style="min-width:130px">Nº Série</th>
-                                                    </tr>
+                                                <tr>
+                                                    <th style="min-width:80px">ID Produto</th>
+                                                    <th>Nome Produto</th>
+                                                    <th style="min-width:90px">Qtd Pedido</th>
+                                                    <th style="min-width:120px">Valor</th>
+                                                    <th style="min-width:130px">Nº Lote</th>
+                                                    <th style="min-width:130px">Nº Série</th>
+                                                </tr>
                                                 </thead>
                                                 <tbody id="tbodyItens"></tbody>
                                             </table>
@@ -155,70 +156,83 @@
                             <div id="section-manual-sem-pedido" style="display:none">
                                 <div class="card sp-card mb-3">
                                     <div class="card-body p-3">
-                                        {{-- Linha única/dupla via grid (responsivo) --}}
+                                        {{-- Linha principal via grid (responsivo) --}}
                                         <div class="sp-row align-items-end">
-                                            <div class="sp-col sp-prod" style="margin: 0px 0px -21px 0px;">
+                                            <div class="sp-col sp-prod" style="margin: 0 0 -21px 0;">
                                                 <label class="form-label">Produto</label>
                                                 <select id="sp_produto_sel" class="form-select control-std"
-                                                    required></select>
+                                                        required></select>
                                             </div>
 
                                             <div class="sp-col sp-saldo">
                                                 <label class="form-label">Saldo Atual</label>
                                                 <input id="sp_saldo" type="text" class="form-control control-std"
-                                                    value="0" readonly>
+                                                       value="0" readonly>
                                                 <small id="sp_saldo_hint" class="text-muted d-none"></small>
                                             </div>
 
                                             <div class="sp-col sp-qtd">
                                                 <label class="form-label">Qtd</label>
                                                 <input id="sp_qtd_sel" type="number"
-                                                    class="form-control control-std" min="0" step="0.0001"
-                                                    required>
+                                                       class="form-control control-std" min="0" step="0.0001"
+                                                       required>
                                             </div>
 
                                             <div class="sp-col sp-vl">
                                                 <label class="form-label">Valor Unit.</label>
                                                 <input id="sp_vl_sel" type="text" inputmode="decimal"
-                                                    class="form-control control-std" placeholder="0,00" required>
+                                                       class="form-control control-std" placeholder="0,00" >
                                             </div>
 
                                             <div class="sp-col sp-vltot">
                                                 <label class="form-label">Valor Total</label>
                                                 <input id="sp_vl_total" type="text"
-                                                    class="form-control control-std" value="0,00" readonly>
+                                                       class="form-control control-std" value="0,00" readonly>
                                             </div>
 
                                             <div class="sp-col sp-dep">
                                                 <label class="form-label">Depósito</label>
-                                                <select id="sp_dep_sel" class="form-select control-std" required>
+                                                <select id="em_dep_sel" class="form-select control-std" required>
                                                     <option value="">Selecione...</option>
                                                 </select>
                                             </div>
 
                                             <div class="sp-col sp-galp">
                                                 <label class="form-label">Galpão</label>
-                                                <select id="sp_galp_sel" class="form-select control-std" disabled
-                                                    required>
+                                                <select id="em_galp_sel" class="form-select control-std" disabled
+                                                        required>
                                                     <option value="">Selecione...</option>
                                                 </select>
                                             </div>
 
                                             <div class="sp-col sp-local">
                                                 <label class="form-label">Local</label>
-                                                <select id="sp_local_sel" class="form-select control-std" disabled
-                                                    required>
+                                                <select id="em_local_sel" class="form-select control-std" disabled
+                                                        required>
                                                     <option value="">Selecione...</option>
                                                 </select>
-                                                <input id="sp_local_outro" type="text"
-                                                    class="form-control mt-2 d-none"
-                                                    placeholder="Digite o novo local">
+                                            </div>
+                                        </div>
+
+                                        {{-- Linha abaixo: Observação + Botão Adicionar --}}
+                                        <div class="row g-2 mt-2 align-items-end">
+                                            <div class="col-md-9">
+                                                <label class="form-label">Observação do Item</label>
+                                                <textarea
+                                                    name="obs_entrada" {{-- nome hoje é irrelevante; JS usa APENAS o id sp_obs_sel e grava item a item --}}
+                                                    id="sp_obs_sel"
+                                                    class="form-control"
+                                                    rows="1"
+                                                    placeholder="Ex.: NF avulsa, ajuste de inventário, acerto de contagem, etc."
+                                                    style="height:auto; min-height: var(--ctrl-h);"></textarea>
                                             </div>
 
-                                            <div class="sp-col sp-acao">
+                                            <div class="col-md-3">
                                                 <label class="form-label d-block">&nbsp;</label>
                                                 <button type="button" class="btn btn-outline-primary w-100"
-                                                    onclick="spAddProduto()">Adicionar</button>
+                                                        onclick="spAddProduto()">
+                                                    Adicionar
+                                                </button>
                                             </div>
                                         </div>
                                     </div>
@@ -228,27 +242,26 @@
                                     <div class="table-responsive mt-3">
                                         <table class="table table-sm align-middle">
                                             <thead>
-                                                <tr>
-                                                    <th style="min-width:80px">ID Produto</th>
-                                                    <th>Produto</th>
-                                                    <th style="min-width:120px">Saldo Atual</th> <!-- NOVA -->
-                                                    <th style="min-width:120px">Qtd Lançar</th>
-                                                    <th style="min-width:140px">Saldo Atualizado</th> <!-- NOVA -->
-                                                    <th style="min-width:120px">Valor Unit.</th>
-                                                    <th style="min-width:120px">Valor Total</th>
-                                                    <th style="min-width:160px">Depósito</th>
-                                                    <th style="min-width:160px">Galpão</th>
-                                                    <th style="min-width:160px">Local</th>
-                                                    <th style="min-width:80px">Ação</th>
-                                                </tr>
+                                            <tr>
+                                                <th style="min-width:80px">ID Produto</th>
+                                                <th>Produto</th>
+                                                <th style="min-width:120px">Saldo Atual</th>
+                                                <th style="min-width:120px">Qtd Lançar</th>
+                                                <th style="min-width:140px">Saldo Atualizado</th>
+                                                <th style="min-width:120px">Valor Unit.</th>
+                                                <th style="min-width:120px">Valor Total</th>
+                                                <th style="min-width:180px">Observação</th>
+                                                <th style="min-width:200px">Endereço</th>
+                                                <th style="min-width:80px">Ação</th>
+                                            </tr>
                                             </thead>
                                             <tbody id="sp_tbodyItens">
-                                                <tr id="sp_emptyRow">
-                                                    <td colspan="11" class="text-center text-muted py-4">
-                                                        Nenhum item adicionado. Use o formulário acima e clique em
-                                                        <strong>Adicionar</strong>.
-                                                    </td>
-                                                </tr>
+                                            <tr id="sp_emptyRow">
+                                                <td colspan="10" class="text-center text-muted py-4">
+                                                    Nenhum item adicionado. Use o formulário acima e clique em
+                                                    <strong>Adicionar</strong>.
+                                                </td>
+                                            </tr>
                                             </tbody>
                                         </table>
                                     </div>
@@ -272,7 +285,9 @@
                             {{-- Botões gerais --}}
                             <div class="mt-3 d-flex gap-2" id="footer-buttons">
                                 <button id="btn_cadastrar_pedidoCompra" class="btn btn-primary" type="button"
-                                    onclick="entrada_mercadoriasStore(this);">Salvar</button>
+                                        onclick="entrada_mercadoriasStore(this);">
+                                    Salvar
+                                </button>
                                 <a class="btn btn-light" onclick="VoltarEntradaMerc()">Voltar</a>
                             </div>
                         </form>
@@ -308,11 +323,9 @@
     }
 
     /* Na área de seleção (controle fechado) */
-    #sp_produto_sel+.select2 .select2-selection__rendered {
+    #sp_produto_sel + .select2 .select2-selection__rendered {
         color: #000;
     }
-
-
 
     /* (2) HOVER/FOCUS: só quando o item está destacado */
     .select2-prod-dd .select2-results__option--highlighted[aria-selected] .s2-card .s2-id,
@@ -321,10 +334,8 @@
         color: #0a58ca !important;
     }
 
-    /* (opcional) se você tinha definido fundo colorido antes, neutraliza: */
     .select2-prod-dd .select2-results__option--highlighted[aria-selected] {
         background-color: inherit !important;
-        /* remova esta linha se quiser manter o fundo padrão */
     }
 
     /* ------------ rótulos de botões: escondem até 1920px de largura ------------ */
@@ -388,9 +399,9 @@
         align-items: end;
         overflow: visible !important;
         /* BASE: 1 linha para telas largas */
-        grid-template-columns: 2.2fr 1.0fr .7fr .8fr .9fr 1.0fr 1.1fr 2.0fr .8fr;
-        /* prod saldo qtd vl vltot dep galp local acao */
-        grid-template-areas: "prod saldo qtd vl vltot dep galp local acao";
+        grid-template-columns: 2.2fr 1.0fr .7fr .8fr .9fr 1.0fr 1.1fr 2.0fr;
+        /* prod saldo qtd vl vltot dep galp local */
+        grid-template-areas: "prod saldo qtd vl vltot dep galp local";
     }
 
     /* mapeamento das áreas */
@@ -426,17 +437,13 @@
         grid-area: local;
     }
 
-    #section-manual-sem-pedido .sp-acao {
-        grid-area: acao;
-    }
-
     /* ≤1920px: quebrar em 2 linhas */
     @media (max-width:1920px) {
         #section-manual-sem-pedido .sp-row {
             grid-template-columns: 2.2fr 1.0fr .7fr .8fr .9fr;
             grid-template-areas:
                 "prod  saldo qtd  vl   vltot"
-                "dep   galp  local local acao";
+                "dep   galp  local local";
         }
     }
 
@@ -445,7 +452,7 @@
             grid-template-columns: 2fr .9fr .6fr .7fr .8fr;
             grid-template-areas:
                 "prod  saldo qtd  vl   vltot"
-                "dep   galp  local local acao";
+                "dep   galp  local local";
         }
     }
 
@@ -454,7 +461,7 @@
             grid-template-columns: 1.6fr .9fr .6fr .7fr .8fr;
             grid-template-areas:
                 "prod  saldo qtd  vl   vltot"
-                "dep   galp  local local acao";
+                "dep   galp  local local";
         }
     }
 
@@ -467,8 +474,7 @@
     #section-manual-sem-pedido .sp-vltot,
     #section-manual-sem-pedido .sp-dep,
     #section-manual-sem-pedido .sp-galp,
-    #section-manual-sem-pedido .sp-local,
-    #section-manual-sem-pedido .sp-acao {
+    #section-manual-sem-pedido .sp-local {
         min-width: 0 !important;
         flex: initial !important;
         width: auto !important;
@@ -509,7 +515,6 @@
         position: relative;
     }
 
-    /* garante o layout mesmo se mudar utilitários no HTML */
     .em-header .page-header__inner {
         width: 100%;
         max-width: 100%;
@@ -522,16 +527,14 @@
         flex-wrap: wrap;
     }
 
-    .em-header .page-header__inner>* {
+    .em-header .page-header__inner > * {
         min-width: 0;
     }
 
-    /* ícone oculto (como no index) */
     .em-header .ph-icon {
         display: none !important;
     }
 
-    /* título sem fundo algum e com o tamanho do index */
     .em-header .page-title {
         font-size: clamp(1.25rem, 1rem + 1vw, 1.65rem);
         font-weight: 800;
@@ -540,26 +543,21 @@
         padding: 0 !important;
         line-height: 1.15;
         background: transparent !important;
-        /* remove “fundo branco” */
     }
 
     .em-header .page-title::before,
     .em-header .page-title::after {
         content: none !important;
         display: none !important;
-        /* bloqueia ornamentos do tema */
     }
 
-    /* subtítulo alinhado ao título (linha de baixo) */
     .em-header .page-subtitle {
         margin-top: .25rem;
         color: #6c757d;
         background: transparent;
         font-size: .875rem;
-        /* equivalente ao .small */
     }
 
-    /* breadcrumb (lado direito) */
     .em-header .breadcrumb {
         --bs-breadcrumb-divider: "/";
         --bs-breadcrumb-divider-color: #adb5bd;
@@ -576,11 +574,10 @@
         color: #6c757d;
     }
 
-    .em-header .breadcrumb .breadcrumb-item+.breadcrumb-item::before {
+    .em-header .breadcrumb .breadcrumb-item + .breadcrumb-item::before {
         color: rgba(0, 0, 0, .35);
     }
 
-    /* sticky somente em telas grandes (como no index) */
     @media (min-width:992px) {
         .em-header {
             position: sticky;
@@ -598,19 +595,17 @@
         width: 100%;
     }
 
-    .local-quick-wrap .input-group>.form-control {
+    .local-quick-wrap .input-group > .form-control {
         height: var(--ctrl-h);
     }
 
-    .local-quick-wrap .input-group>.btn {
+    .local-quick-wrap .input-group > .btn {
         height: var(--ctrl-h);
         display: inline-flex;
         align-items: center;
         justify-content: center;
         flex: 0 0 auto;
-        /* evita encolher */
         min-width: 44px;
-        /* garante ícone visível */
         padding-inline: .75rem;
     }
 
@@ -628,10 +623,10 @@
         entradaCreate: @json(route('entrada.create')),
         entradaStore: @json(route('entrada.store')),
         entradaPedidoItens: @json(route('entrada.pedido.itens', ['id' => '__ID__'])),
-        galpoesPorDeposito: @json(route('supplychain.galpoes.por_deposito', ['deposito' => '__ID__'])),
-        locaisPorGalpao: @json(route('supplychain.locais.por_galpao', ['galpao' => '__ID__'])),
+        galpoesPorDepositoEntrada: @json(route('entrada.galpoesPorDeposito', ['deposito' => '__ID__'])),
+        locaisPorGalpaoEntrada: @json(route('entrada.locaisPorGalpao', ['galpao' => '__ID__'])),
         fornecedoresSelect2: @json(route('fornecedores.select2')),
-        produtosSelect2: @json(route('produtos.select2')),
+        produtosSelect2: @json(route('produtos.select2.semNoteiro')),
         entradaAprovar: @json(route('entrada.aprovar', ['id' => '__ID__'])),
         itensEntrada: @json(route('entrada.itensEntrada', ['id' => '__ID__'])),
         produtosSaldo: @json(route('produtos.saldo')),
@@ -642,67 +637,4 @@
         depositos: @json($depositos ?? []),
         userName: @json(auth()->user()->name ?? '')
     });
-
-    // Toggle das seções conforme modo
-    (function() {
-        const $modo = document.getElementById('entrada_modo');
-        const $secPedido = document.getElementById('section-manual-pedido');
-        const $secSemPedido = document.getElementById('section-manual-sem-pedido');
-        const $boxXML = document.getElementById('box-xml');
-        const $footer = document.getElementById('footer-buttons');
-        const $colPedido = document.getElementById('col-pedido-compra');
-        const $selPedido = document.getElementById('pedido_compra_id');
-
-        function toggleByMode() {
-            const v = $modo.value;
-            const showPedido = (v === 'manual');
-            const showSemPedido = (v === 'manual_sem_pedido');
-            const showXML = (v === 'xml');
-
-            $secPedido.style.display = showPedido ? '' : 'none';
-            $secSemPedido.style.display = showSemPedido ? '' : 'none';
-            $boxXML.style.display = showXML ? '' : 'none';
-            $footer.style.display = showXML ? 'none' : '';
-
-            const hidePedido = (v === 'manual_sem_pedido');
-            $colPedido.style.display = hidePedido ? 'none' : '';
-            if (hidePedido) {
-                $selPedido.disabled = true;
-                $selPedido.value = '';
-            } else {
-                $selPedido.disabled = false;
-            }
-        }
-        $modo.addEventListener('change', toggleByMode);
-        toggleByMode();
-    })();
-
-    // Cálculo Valor Total (linha sem pedido)
-    (function() {
-        const qtdEl = document.getElementById('sp_qtd_sel');
-        const vlEl = document.getElementById('sp_vl_sel');
-        const totEl = document.getElementById('sp_vl_total');
-
-        function parseBR(s) {
-            return parseFloat(String(s || '0').replace(/\./g, '').replace(',', '.')) || 0;
-        }
-
-        function fmtBR(n) {
-            return Number(n || 0).toLocaleString('pt-BR', {
-                minimumFractionDigits: 2,
-                maximumFractionDigits: 2
-            });
-        }
-
-        function recalc() {
-            const qtd = parseFloat(qtdEl.value || '0') || 0;
-            const vlu = parseBR(vlEl.value || '0');
-            totEl.value = fmtBR(qtd * vlu);
-        }
-        ['input', 'change'].forEach(evt => {
-            qtdEl.addEventListener(evt, recalc);
-            vlEl.addEventListener(evt, recalc);
-        });
-        recalc();
-    })();
 </script>

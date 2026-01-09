@@ -84,16 +84,6 @@
 
         }
 
-        /*.left-menu ul ul {
-                                                                                                                                                                        height: 0;
-                                                                                                                                                                        visibility: hidden;
-                                                                                                                                                                        opacity: 0;
-                                                                                                                                                                        transition-property: height, visibility, opacity;
-                                                                                                                                                                        transition-duration: 0.5s, 0.7s, 0.7s;
-                                                                                                                                                                        transition-timing-function: cubic-bezier(0.075, 0.82, 0.165, 1);
-                                                                                                                                                                        transition-delay: .2s;
-                                                                                                                                                                    }*/
-
         .left-menu ul li.active ul {
             height: 100%;
             visibility: visible;
@@ -153,48 +143,6 @@
 @endsection
 
 @section('main_content')
-
-    <!--<div class="container-fluid">
-                                                                                                                                                            <div class="page-title">
-                                                                                                                                                                <div class="row">
-                                                                                                                                                                    <div class="col-sm-6">
-                                                                                                                                                                        <h3>Suplychain </h3>
-                                                                                                                                                                    </div>
-                                                                                                                                                                    <div class="col-sm-6">
-                                                                                                                                                                        <ol class="breadcrumb">
-                                                                                                                                                                            <li class="breadcrumb-item"><a href=""> <svg class="stroke-icon">
-                                                                                                                                                                                        <use href="{{ asset('assets/svg/icon-sprite.svg#stroke-home') }}"></use>
-                                                                                                                                                                                    </svg></a></li>
-                                                                                                                                                                            <li class="breadcrumb-item">Suplychain</li>
-                                                                                                                                                                            <li class="breadcrumb-item active">Cadastros </li>
-                                                                                                                                                                        </ol>
-                                                                                                                                                                    </div>
-                                                                                                                                                                </div>
-                                                                                                                                                            </div>
-                                                                                                                                                        </div>-->
-
-
-
-    <!--<div class="container-fluid">
-                                                                                                                                                                        <div class="page-title">
-                                                                                                                                                                            <div class="row">
-                                                                                                                                                                                <div class="col-sm-6">
-                                                                                                                                                                                    <h3>Suplychain </h3>
-                                                                                                                                                                                </div>
-                                                                                                                                                                                <div class="col-sm-6">
-                                                                                                                                                                                    <ol class="breadcrumb">
-                                                                                                                                                                                        <li class="breadcrumb-item"><a href=""> <svg class="stroke-icon">
-                                                                                                                                                                                                    <use href="{{ asset('assets/svg/icon-sprite.svg#stroke-home') }}"></use>
-                                                                                                                                                                                                </svg></a></li>
-                                                                                                                                                                                        <li class="breadcrumb-item">Suplychain</li>
-                                                                                                                                                                                        <li class="breadcrumb-item active">Cadastros </li>
-                                                                                                                                                                                    </ol>
-                                                                                                                                                                                </div>
-                                                                                                                                                                            </div>
-                                                                                                                                                                        </div>
-                                                                                                                                                                    </div>--><!-- Container-fluid starts-->
-
-
 
     <div class="container-fluid">
         <div class="email-wrap email-main-wrapper">
@@ -296,27 +244,93 @@
                                             Pedidos de Saida
                                         </a>
                                     </li>
+                                    {{-- NOVO: Lançamento com ID Único --}}
+                                    <li>
+                                        <a id="lanc-idunico-tab" data-bs-toggle="pill" href="#lanc_idunico"
+                                            role="tab" aria-controls="lanc_idunico" aria-selected="false">
+                                            Lançamento c/ ID Único
+                                        </a>
+                                    </li>
                                     <li>
                                         <a id="transf-prod-tab" data-bs-toggle="pill" href="#transf_prod" role="tab"
                                             aria-controls="transf_prod" aria-selected="false">
                                             Tranferência de Produtos
                                         </a>
                                     </li>
-                                </ul>
-                            </li>
-                            <li id="relatorios">
-                                <a href="#submenu5" data-bs-toggle="collapse">
-                                    <i class="icon-package" style="font-size: 20px;"></i> Relatórios <i
-                                        class="fa-solid fa-sort-down teste"></i></a>
-                                <ul class="collapse" id="submenu5" data-bs-parent="#menu">
                                     <li>
-                                        <a id="rel-movmerc-tab" data-bs-toggle="pill" href="#movi_mercadorias"
-                                            role="tab" aria-controls="movi_mercadorias" aria-selected="false">
-                                            Movimentação de Mercadorias
+                                        <a id="ag-prod-tab" data-bs-toggle="pill" href="#agrupamento_prod"
+                                            role="tab" aria-controls="agrupamento_prod" aria-selected="false">
+                                            Agrupamento de Produtos
                                         </a>
                                     </li>
                                 </ul>
                             </li>
+                            <li id="relatorios">
+                                <a href="#submenu5" data-bs-toggle="collapse">
+                                    <i class="icon-package" style="font-size: 20px;"></i> Relatórios
+                                    <i class="fa-solid fa-sort-down teste"></i>
+                                </a>
+                                <ul class="collapse" id="submenu5" data-bs-parent="#menu">
+                                    {{-- Relatório já existente --}}
+                                    <!--   <li>
+                                            <a id="rel-movmerc-tab" data-bs-toggle="pill" href="#movi_mercadorias"
+                                                role="tab" aria-controls="movi_mercadorias" aria-selected="false">
+                                                Movimentação de Mercadorias
+                                            </a>
+                                        </li>-->
+
+                                    {{-- NOVO: Relatório 1 - Entradas / Saídas / Disponível por Produto --}}
+                                    <li>
+                                        <a id="rel-estoque-prod-tab" data-bs-toggle="pill" href="#rel_estoque_prod"
+                                            role="tab" aria-controls="rel_estoque_prod" aria-selected="false">
+                                            Estoque por Produto (E/S/Disponível)
+                                        </a>
+                                    </li>
+
+                                    {{-- NOVO: Relatório 2 - Estoque por Depósito / Galpão / Local --}}
+                                    <li>
+                                        <a id="rel-estoque-pos-tab" data-bs-toggle="pill" href="#rel_estoque_pos"
+                                            role="tab" aria-controls="rel_estoque_pos" aria-selected="false">
+                                            Estoque por Posição (Dep./Galpão/Local)
+                                        </a>
+                                    </li>
+
+                                    {{-- NOVO: Relatório 3 - Movimentos por Produto (Detalhado) --}}
+                                    <!-- <li>
+                                            <a id="rel-movprod-tab" data-bs-toggle="pill" href="#rel_mov_prod"
+                                                role="tab" aria-controls="rel_mov_prod" aria-selected="false">
+                                                Movimentos por Produto (Detalhado)
+                                            </a>
+                                        </li>-->
+                                    <li>
+                                        <a id="rel-noteiros-tab" data-bs-toggle="pill" href="#rel_noteiros"
+                                            role="tab" aria-controls="rel_noteiros" aria-selected="false">
+                                            Relatório de Identificações Únicas (ID Único)
+                                        </a>
+                                    </li>
+                                </ul>
+                            </li>
+
+                            <!--  <li id="manutencao">
+                                    <a href="#submenu6" data-bs-toggle="collapse">
+                                        <i class="icon-settings" style="font-size: 20px;"></i> Manutenção
+                                        <i class="fa-solid fa-sort-down teste"></i>
+                                    </a>
+                                    <ul class="collapse" id="submenu6" data-bs-parent="#menu">
+                                        <li>
+                                            <a id="rel-chamados-tab" data-bs-toggle="pill" href="#manu_chamados"
+                                                role="tab" aria-controls="manu_chamados" aria-selected="false">
+                                                Chamados
+                                            </a>
+                                        </li>
+                                        <li>
+                                            <a id="rel-os-tab" data-bs-toggle="pill" href="#manu_os" role="tab"
+                                                aria-controls="manu_os" aria-selected="false">
+                                                Ordens de Serviço
+                                            </a>
+                                        </li>
+                                    </ul>
+                                </li>-->
                         </ul>
                     </nav>
                 </div>
@@ -364,6 +378,11 @@
                                     aria-labelledby="entradas-merc-tab">
                                     <div id="retorno_entrada_mercadorias"></div>
                                 </div>
+                                {{-- NOVO: Lançamento com ID Único --}}
+                                <div class="tab-pane fade" id="lanc_idunico" role="tabpanel"
+                                    aria-labelledby="lanc-idunico-tab">
+                                    <div id="retorno_lanc_idunico"></div>
+                                </div>
                                 <div class="tab-pane fade" id="pedidos_saida" role="tabpanel"
                                     aria-labelledby="pedidos-saida-tab">
                                     <div id="retorno_pedidos_saida"></div>
@@ -379,6 +398,39 @@
                                 <div class="tab-pane fade" id="movi_mercadorias" role="tabpanel"
                                     aria-labelledby="rel-movmerc-tab">
                                     <div id="retorno_movmerc"></div>
+                                </div>
+                                {{-- NOVO: Relatório 1 - Estoque por Produto (E/S/Disponível) --}}
+                                <div class="tab-pane fade" id="rel_estoque_prod" role="tabpanel"
+                                    aria-labelledby="rel-estoque-prod-tab">
+                                    <div id="retorno_rel_estoque_prod"></div>
+                                </div>
+
+                                {{-- NOVO: Relatório 2 - Estoque por Posição (Depósito/Galpão/Local) --}}
+                                <div class="tab-pane fade" id="rel_estoque_pos" role="tabpanel"
+                                    aria-labelledby="rel-estoque-pos-tab">
+                                    <div id="retorno_rel_estoque_pos"></div>
+                                </div>
+
+                                {{-- NOVO: Relatório 3 - Movimentos por Produto (Detalhado) --}}
+                                <div class="tab-pane fade" id="rel_mov_prod" role="tabpanel"
+                                    aria-labelledby="rel-movprod-tab">
+                                    <div id="retorno_rel_mov_prod"></div>
+                                </div>
+                                {{-- NOVO: Relatório 4 - Noteiros --}}
+                                <div class="tab-pane fade" id="rel_noteiros" role="tabpanel"
+                                    aria-labelledby="rel-noteiros-tab">
+                                    <div id="retorno_rel_noteiros"></div>
+                                </div>
+                                <div class="tab-pane fade" id="agrupamento_prod" role="tabpanel"
+                                    aria-labelledby="ag-prod-tab">
+                                    <div id="retorno_agrupamento_prod"></div>
+                                </div>
+                                <div class="tab-pane fade" id="manu_chamados" role="tabpanel"
+                                    aria-labelledby="rel-chamados-tab">
+                                    <div id="retorno_chamados"></div>
+                                </div>
+                                <div class="tab-pane fade" id="manu_os" role="tabpanel" aria-labelledby="rel-os-tab">
+                                    <div id="retorno_os"></div>
                                 </div>
                             </div>
                         </div>
@@ -916,6 +968,12 @@
         let dashBtn = document.querySelector('#dash');
         let cadBtn = document.querySelector('#cadastro');
         let movBtn = document.querySelector('#movimentacao');
+        let manutBtn = document.querySelector('#manutencao');
+
+        manutBtn && manutBtn.addEventListener("click", () => {
+            manutBtn.classList.toggle('active');
+        });
+
 
 
 
@@ -1088,7 +1146,9 @@
             resumoProduto: "{{ route('sc.transferencias.resumo_produto') }}",
             galpoesPorDepositoTpl: "{{ route('sc.transferencias.galpoes_por_deposito', ['depositoId' => '__ID__']) }}",
             locaisPorGalpaoTpl: "{{ route('sc.transferencias.locais_por_galpao', ['galpaoId' => '__ID__']) }}",
-            historicoProduto: "{{ route('sc.transferencias.historico_produto') }}"
+            historicoProduto: "{{ route('sc.transferencias.historico_produto') }}",
+            noteirosSelect2: "{{ route('sc.transferencias.noteiros') }}",
+            noteirosPorEndereco: "{{ route('sc.transferencias.noteirosPorEndereco') }}",
         });
     </script>
     <script src="{{ asset('assets/js/transferencia.js') }}"></script>
@@ -1170,7 +1230,7 @@
             //galpoesPorDeposito: @json(route('supplychain.galpoes.por_deposito', ['deposito' => '__ID__'])),
             //locaisPorGalpao: @json(route('supplychain.locais.por_galpao', ['galpao' => '__ID__'])),
             fornecedoresSelect2: @json(route('fornecedores.select2')), // GET ?q=
-            produtosSelect2: @json(route('produtos.select2')), // GET ?q=
+            produtosSelect2: @json(route('produtos.select2.semNoteiro')), // GET ?q=
             aprovarTpl: @json(route('entrada.aprovar', ['id' => '__ID__'])),
             itensEntradaTpl: @json(route('entrada.itensEntrada', ['id' => '__ID__'])),
             produtosSaldo: @json(route('produtos.saldo')),
@@ -1245,6 +1305,73 @@
     </script>
     <script src="{{ asset('assets/js/loader_pedidoSaida.js') }}"></script>
     <script src="{{ asset('assets/js/pedidoSaida.js') }}"></script>
+
+    {{-- ================== ROTAS: AGRUPAMENTO DE PRODUTOS ================== --}}
+    <script>
+        window.SC_ROUTES = window.SC_ROUTES || {};
+        window.SC_ROUTES.agrupamentos = Object.assign({}, window.SC_ROUTES.agrupamentos, {
+            // página (HTML) que o loader baixa e injeta
+            index: @json(route('agrupamentos.index')),
+
+            // CRUD / ações
+            store: @json(route('agrupamentos.store')),
+            confirmarTpl: @json(route('agrupamentos.confirmar', ['id' => '__ID__'])),
+            cancelarTpl: @json(route('agrupamentos.cancelar', ['id' => '__ID__'])),
+
+            // itens
+            itensListTpl: @json(route('agrupamentos.itens.list', ['id' => '__ID__'])),
+            itensAddTpl: @json(route('agrupamentos.itens.add', ['id' => '__ID__'])),
+            itensRemTpl: @json(route('agrupamentos.itens.remove', ['id' => '__ID__', 'itemId' => '__ITEM__'])),
+
+            // histórico
+            historicoTpl: @json(route('agrupamentos.historico', ['id' => '__ID__'])),
+
+            // select2 de produtos
+            produtosSel2: @json(route('agrupamentos.produtos.select2')),
+
+            // Apoio: depósitos / galpões / locais
+            // (damos três nomes para o JS aceitar qualquer um)
+            depositosListTpl: @json(route('agrupamentos.depositos')),
+            depositosSelTpl: @json(route('agrupamentos.depositos')),
+
+            galpoesPorDepositoTpl: @json(route('agrupamentos.galpoes', ['deposito' => '__ID__'])),
+            galpoesSelTpl: @json(route('agrupamentos.galpoes', ['deposito' => '__ID__'])),
+
+            locaisPorGalpaoTpl: @json(route('agrupamentos.locais', ['galpao' => '__ID__'])),
+            locaisSelTpl: @json(route('agrupamentos.locais', ['galpao' => '__ID__'])),
+            // (opcional) Produtos por endereço, usados no Select2 das linhas
+            confirmarAll: @json(route('agrupamentos.confirmarAll')), // NOVA
+
+            produtosPorEndereco: @json(route('agrupamentos.produtos.no_endereco')),
+        });
+    </script>
+    <script src="{{ asset('assets/js/agrupamento_loader.js') }}"></script>
+    <script src="{{ asset('assets/js/agrupamento.js') }}"></script>
+
+
+    <script>
+        window.SC_ROUTES = window.SC_ROUTES || {};
+        window.SC_ROUTES.relEstoque = Object.assign({}, window.SC_ROUTES.relEstoque, {
+            estoqueProd: @json(route('sc.rel.estoque_produto')),
+            estoquePos: @json(route('sc.rel.estoque_posicao')),
+            movProd: @json(route('sc.rel.mov_produto')),
+            noteiros: @json(route('sc.rel.noteiros')),
+            buscarProdutos: @json(route('sc.rel.buscar_produtos_rel')), // << AQUI
+        });
+    </script>
+    <script src="{{ asset('assets/js/rel_estoque.js') }}"></script>
+
+    <script>
+        window.SC_ROUTES = window.SC_ROUTES || {};
+        window.SC_ROUTES.estoqueUnique = Object.assign({}, window.SC_ROUTES.estoqueUnique, {
+            create: @json(route('sc.estoque.unique.create')),
+            galpoesPorDepositoTplUniqe: @json(route('sc.estoque.galpoes_por_depositoteste', ['id' => '__ID__'])),
+            locaisPorGalpaoTplUnique: @json(route('sc.estoque.locais_por_galpaoteste', ['id' => '__ID__'])),
+        });
+    </script>
+    <script src="{{ asset('assets/js/loader_estoque_unique.js') }}"></script>
+
+
 
 
 
