@@ -2,17 +2,27 @@
 
 namespace App\Http\Controllers\SupplyChain;
 
-use Carbon\Carbon;
+use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use App\Http\Controllers\Controller;
-use Illuminate\Support\Facades\Schema;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 
 class EntradaMercadoriaController extends Controller
 {
+    // ==========================================================
+    // Helpers: detectar "partial" (AJAX) para retornar só a view interna
+    // ==========================================================
+    private function isPartial(Request $request): bool
+    {
+        // seu JS usa ?partial=1 e X-Requested-With
+        return (bool) $request->boolean('partial')
+            || $request->ajax()
+            || strtolower((string) $request->header('X-Requested-With')) === 'xmlhttprequest';
+    }
 
+    /**
+     * Quick create de Local (inline no select "Outro…")
+     */
     public function storeLocalQuick(Request $request)
     {
         $data = $request->validate([
@@ -20,24 +30,23 @@ class EntradaMercadoriaController extends Controller
             'local'     => ['required', 'string', 'max:100'],
         ]);
 
-        // Evita duplicar (mesmo nome no mesmo galpão)
+        // Evita duplicar (mesmo nome no mesmo galpão) — case insensitive
         $ja = DB::table('locais')
             ->where('galpao_id', $data['galpao_id'])
-            ->whereRaw('LOWER(local) = LOWER(?) OR LOWER(local) = LOWER(?)', [$data['local'], $data['local']])
+            ->whereRaw('LOWER(local) = LOWER(?)', [$data['local']])
             ->first();
 
         if ($ja) {
             return response()->json([
                 'ok'   => true,
                 'id'   => $ja->id,
-                'nome' => $ja->nome ?? $ja->local ?? $data['local'],
+                'nome' => $ja->local ?? $data['local'],
             ], 200);
         }
 
-        // Insere (ajuste o nome da coluna: "nome" ou "local")
         $id = DB::table('locais')->insertGetId([
             'galpao_id'  => $data['galpao_id'],
-            'local'       => $data['local'], // ou 'local' => $data['local']
+            'local'      => $data['local'],
             'created_at' => now(),
             'updated_at' => now(),
         ]);
@@ -49,36 +58,104 @@ class EntradaMercadoriaController extends Controller
         ], 201);
     }
 
+    /**
+     * Valida endereço de entrada:
+     * - exige depósito/galpão/local
+     * - depósito 7: exclusivo para SAÍDA (não aceita entrada)
+     * - depósito 4: só aceita ENTRADA no galpão 9
+     */
     private function assertEnderecoEntrada(?int $depId, ?int $galId, ?int $locId, int $idx = null): void
     {
+        $linha = $idx !== null ? " na linha {$idx}" : '';
+
         if (!$depId || !$galId || !$locId) {
-            $linha = $idx !== null ? " na linha {$idx}" : '';
             abort(response()->json([
-                'ok' => false,
+                'ok'      => false,
                 'message' => "Entrada exige endereço completo (depósito, galpão e local){$linha}.",
+            ], 422));
+        }
+
+        if ($depId === 7) {
+            abort(response()->json([
+                'ok'      => false,
+                'message' => "O depósito 7 (montagem) é exclusivo para saídas e não aceita entradas{$linha}.",
+            ], 422));
+        }
+
+        if ($depId === 4 && $galId !== 9) {
+            abort(response()->json([
+                'ok'      => false,
+                'message' => "No depósito 4 apenas o galpão 9 permite entrada de mercadorias{$linha}.",
             ], 422));
         }
     }
 
     /**
+     * Bloqueia produtos com controle de noteiro (ID único) na tela de Entrada de Mercadorias.
+     */
+    private function assertProdutosEntradaSemNoteiro(array $produtoIds): void
+    {
+        $ids = array_values(array_unique(
+            array_filter(
+                array_map(fn ($v) => (int) $v, $produtoIds),
+                fn ($v) => $v > 0
+            )
+        ));
+
+        if (empty($ids)) return;
+
+        $bloqueados = DB::table('produtos')
+            ->select('id', 'sku', 'nome_descricao', 'apelido', 'controle_noteiro')
+            ->whereIn('id', $ids)
+            ->where('controle_noteiro', 1)
+            ->get();
+
+        if ($bloqueados->isEmpty()) return;
+
+        $linhas = [];
+        foreach ($bloqueados as $p) {
+            $sku  = trim((string) ($p->sku ?? ''));
+            $nome = trim((string) ($p->nome_descricao ?? $p->apelido ?? ''));
+            $label = '#'.$p->id;
+
+            if ($sku && $nome) $label .= " — {$sku} — {$nome}";
+            elseif ($sku)      $label .= " — {$sku}";
+            elseif ($nome)     $label .= " — {$nome}";
+
+            $linhas[] = $label;
+        }
+
+        $msg  = "Os produtos abaixo possuem controle de ID único (noteiro) e não podem ter entrada por esta tela.\n";
+        $msg .= "Utilize o fluxo de lançamento de estoque por ID único (módulo de ID único / noteiros).\n\n";
+        $msg .= implode("\n", $linhas);
+
+        abort(response()->json([
+            'ok'                  => false,
+            'message'             => $msg,
+            'produtos_bloqueados' => $bloqueados,
+        ], 422));
+    }
+
+    /**
      * Soma (ou subtrai) saldo físico para um produto em um endereço.
-     * $deltaFisica > 0 em Entrada; < 0 em Saída; Transferência usa duas chamadas.
      */
     private function upsertSaldoEntrada(int $produtoId, int $depId, int $galId, int $locId, float $deltaFisica): void
     {
-        // ON DUPLICATE KEY (chave composta) mantém atomicidade.
         DB::statement("
-        INSERT INTO saldos_estoque (produto_id, deposito_id, galpao_id, local_id, qtd_fisica, qtd_reservada)
-        VALUES (?, ?, ?, ?, ?, 0)
-        ON DUPLICATE KEY UPDATE
-            qtd_fisica = qtd_fisica + VALUES(qtd_fisica)
-    ", [$produtoId, $depId, $galId, $locId, $deltaFisica]);
+            INSERT INTO saldos_estoque (produto_id, deposito_id, galpao_id, local_id, qtd_fisica, qtd_reservada)
+            VALUES (?, ?, ?, ?, ?, 0)
+            ON DUPLICATE KEY UPDATE
+                qtd_fisica = qtd_fisica + VALUES(qtd_fisica)
+        ", [$produtoId, $depId, $galId, $locId, $deltaFisica]);
     }
 
-
-    // LISTAGEM
-    public function index()
+    // ==========================================================
+    // INDEX (lista)
+    // ==========================================================
+    public function index(Request $request)
     {
+        // Dica: DataTables costuma funcionar melhor com "get()" (sem paginate)
+        // Se você QUISER manter paginate, ok, mas a tabela ficará só com 20 itens.
         $itens = DB::table('entrada_mercadoria_itens as ei')
             ->join('entrada_mercadoria as em', 'ei.entrada_id', '=', 'em.id')
             ->leftJoin('fornecedor as f', 'em.fornecedor_id', '=', 'f.id')
@@ -86,84 +163,82 @@ class EntradaMercadoriaController extends Controller
             ->leftJoin('depositos as d', 'ei.id_deposito', '=', 'd.id')
             ->leftJoin('galpoes as g', 'ei.id_galpao', '=', 'g.id')
             ->leftJoin('locais as l', 'ei.id_local', '=', 'l.id')
-            ->leftJoin('pedido_compra as pc', 'em.pedido_compra_id', '=', 'pc.id') // opcional
-
             ->select(
-                // chaves / refs
                 'em.id as entrada_id',
                 'em.pedido_compra_id as pedido_id',
-
-                // produto
                 'p.nome_descricao as produto',
                 'p.sku',
-
-                // fornecedor
                 'f.nome as fornecedor',
-
-                // datas
                 'em.data_entrada',
-
-                // quantidades e valores
                 'ei.qtd',
                 DB::raw('ROUND(ei.valor_unit, 2) as valor_unit'),
                 DB::raw('ROUND(COALESCE(ei.valor_total, ei.qtd * ei.valor_unit), 2) as valor_total'),
-
-                // endereçamento
                 'd.nome as deposito',
                 'g.nome as galpao',
-                // usa "locais.local" como nome principal; se quiser rua+local, troque pelo CONCAT abaixo
                 DB::raw("COALESCE(l.local, CONCAT_WS(' / ', l.rua, l.local)) as local"),
-
-                // modo inclusão
+                'ei.obs as obs_item',
                 'em.modo_inclusao',
-
-                // status conferência (para exibição bruta, se quiser)
                 'em.status_conferencia as status_conferencia',
-
-                // status final (mantém sua regra de aprovado)
                 DB::raw("
-                CASE
-                  WHEN em.status_aprovacao = 'aprovado' THEN 'aprovado'
-                  WHEN EXISTS (
-                    SELECT 1
-                      FROM lancamento_estoque_nv le
-                     WHERE le.id_pedido = em.pedido_compra_id
-                       AND le.tipo = 'E'
-                     LIMIT 1
-                  ) THEN 'aprovado'
-                  ELSE COALESCE(em.status_aprovacao, 'pendente')
-                END as status
-            ")
+                    CASE
+                      WHEN em.status_aprovacao = 'aprovado' THEN 'aprovado'
+                      WHEN EXISTS (
+                        SELECT 1
+                          FROM lancamento_estoque_nv le
+                         WHERE le.id_pedido = em.pedido_compra_id
+                           AND le.tipo = 'E'
+                         LIMIT 1
+                      ) THEN 'aprovado'
+                      ELSE COALESCE(em.status_aprovacao, 'pendente')
+                    END as status
+                ")
             )
-
-            // ordenação: mais recente primeiro (pela entrada) e depois pelo item
             ->orderByDesc('em.id')
             ->orderByDesc('ei.id')
+            ->get(); // <-- melhor p/ DataTables
 
-            ->paginate(20);
+        if ($this->isPartial($request)) {
+            // ✅ retorna somente o conteúdo que vai dentro da div retorno_entrada_mercadorias
+            return view('supplyChain.movimentacao.entrada_mercadoria.partials.index', compact('itens'));
+        }
 
         return view('supplyChain.movimentacao.entrada_mercadoria.index', compact('itens'));
     }
-    // FORMULÁRIO DE CRIAÇÃO
-    public function create()
-    {
 
-        // dd('teste');
+    // ==========================================================
+    // CREATE (form)
+    // ==========================================================
+    public function create(Request $request)
+    {
         $fornecedores = DB::table('fornecedor')->orderBy('nome')->get();
+
         $pedidos = DB::table('pedido_compra')
-            ->select('id', 'id_fornecedor', 'dt_pedido_compra') // ajuste colunas reais
+            ->select('id', 'id_fornecedor', 'dt_pedido_compra')
             ->orderByDesc('id')->limit(300)->get();
 
-        // depósitos para preencher selects em cascata (galpões/locais via ajax se preferir)
-        $depositos = DB::table('depositos')->select('id', 'nome')->orderBy('nome')->get();
+        // NÃO listar depósito 7 (montagem) na tela de ENTRADA
+        $depositos = DB::table('depositos')
+            ->select('id', 'nome')
+            ->whereNotIn('id', [7])
+            ->orderBy('nome')
+            ->get();
 
+        if ($this->isPartial($request)) {
+
+           // dd("partials");
+            // ✅ retorna somente o partial do create
+            return view('supplyChain.movimentacao.entrada_mercadoria.partials.create', compact('fornecedores', 'pedidos', 'depositos'));
+        }
+
+        // tela completa (se você ainda usar rota /create fora do AJAX)
         return view('supplyChain.movimentacao.entrada_mercadoria.create', compact('fornecedores', 'pedidos', 'depositos'));
     }
 
+    // ==========================================================
+    // Itens do pedido (AJAX)
+    // ==========================================================
     public function pedidoItens(int $id)
     {
-
-        //dd($id);
         $pedido = DB::table('pedido_compra as pc')
             ->leftJoin('fornecedor as f', 'f.id', '=', 'pc.id_fornecedor')
             ->select(
@@ -177,38 +252,34 @@ class EntradaMercadoriaController extends Controller
             ->first();
 
         if (!$pedido) {
-            return response()->json([
-                'ok'     => false,
-                'message' => 'Pedido não encontrado.'
-            ], 404);
+            return response()->json(['ok' => false, 'message' => 'Pedido não encontrado.'], 404);
         }
 
         $itensRaw = DB::table('pedido_detalhe_compra as i')
             ->leftJoin('produtos as p', 'p.id', '=', 'i.det_id_produtos')
             ->selectRaw('
-            i.id                                   as pedido_item_id,
-            i.det_id_produtos                      as produto_id,
-            COALESCE(p.nome_descricao, p.apelido, p.sku, "") as produto,
-            i.det_quantidade                       as qtd_pedido,
-            CAST(i.det_vlr_uni AS DECIMAL(15,2))   as valor_unit_pedido
-        ')
+                i.id                                   as pedido_item_id,
+                i.det_id_produtos                      as produto_id,
+                COALESCE(p.nome_descricao, p.apelido, p.sku, "") as produto,
+                i.det_quantidade                       as qtd_pedido,
+                CAST(i.det_vlr_uni AS DECIMAL(15,2))   as valor_unit_pedido
+            ')
             ->where('i.det_id_pedido', $id)
             ->orderBy('i.id')
             ->get();
 
+        // seu JS já replica por qtd, mas mantive como você tinha
         $itens = collect();
-
         foreach ($itensRaw as $item) {
-            $qtd = (int)($item->qtd_pedido ?? 0);
-            $qtd = max($qtd, 1); // garante ao menos 1 linha
-
+            $qtd = max((int) ($item->qtd_pedido ?? 1), 1);
             for ($n = 1; $n <= $qtd; $n++) {
-                $itens->push((object)[
-                    'pedido_item_id'     => $item->pedido_item_id,
-                    'produto_id'         => $item->produto_id,
-                    'produto'            => $item->produto,
-                    'n_linha'            => $n, // apenas informativo
-                    'valor_unit_pedido'  => $item->valor_unit_pedido,
+                $itens->push((object) [
+                    'pedido_item_id'    => $item->pedido_item_id,
+                    'produto_id'        => $item->produto_id,
+                    'produto'           => $item->produto,
+                    'n_linha'           => $n,
+                    'valor_unit_pedido' => $item->valor_unit_pedido,
+                    'qtd_pedido'        => $item->qtd_pedido,
                 ]);
             }
         }
@@ -220,23 +291,33 @@ class EntradaMercadoriaController extends Controller
         ]);
     }
 
-    public function galpoesPorDeposito(int $depositoId)
+    // ==========================================================
+    // Galpões/Locais respeitando regras
+    // ==========================================================
+    public function galpoesPorDepositoEntrada(int $depositoId)
     {
-        // >>> se sua coluna for "id_deposito", use a linha comentada
-        $galpoes = DB::table('galpoes')
-            ->where('deposito_id', $depositoId)   // ->where('id_deposito', $depositoId)
-            ->select('id', 'nome')
-            ->orderBy('nome')
-            ->get();
+        if ($depositoId === 7) return response()->json(['galpoes' => []]);
 
+        $q = DB::table('galpoes')->where('deposito_id', $depositoId);
+        if ($depositoId === 4) $q->where('id', 9);
+
+        $galpoes = $q->select('id', 'nome')->orderBy('nome')->get();
         return response()->json(['galpoes' => $galpoes]);
     }
 
-    public function locaisPorGalpao(int $galpaoId)
+    public function locaisPorGalpaoEntrada(int $galpaoId)
     {
-        // >>> se sua coluna for "id_galpao", use a linha comentada
+        $galpao = DB::table('galpoes')->select('id', 'deposito_id')->where('id', $galpaoId)->first();
+        if (!$galpao) return response()->json(['locais' => []]);
+
+        $depId = (int) $galpao->deposito_id;
+        $gId   = (int) $galpao->id;
+
+        if ($depId === 7) return response()->json(['locais' => []]);
+        if ($depId === 4 && $gId !== 9) return response()->json(['locais' => []]);
+
         $locais = DB::table('locais')
-            ->where('galpao_id', $galpaoId)       // ->where('id_galpao', $galpaoId)
+            ->where('galpao_id', $galpaoId)
             ->select('id', 'local', 'rua')
             ->orderBy('local')
             ->get();
@@ -244,51 +325,12 @@ class EntradaMercadoriaController extends Controller
         return response()->json(['locais' => $locais]);
     }
 
-    // EDITAR (cabeçalho + itens)
-    public function edit(int $id)
-    {
-        $entrada = DB::table('entrada_mercadoria')->where('id', $id)->first();
-        abort_if(!$entrada, 404);
-
-        $itens = DB::table('entrada_mercadoria_itens as ei')
-            ->leftJoin('produtos as p', 'ei.produto_id', '=', 'p.id')
-            ->select('ei.*', 'p.desc_prod as produto')
-            ->where('ei.entrada_id', $id)
-            ->get();
-
-        return view('supplyChain.entrada.edit', compact('entrada', 'itens'));
-    }
-
-    // ATUALIZAR CABEÇALHO
-    public function update(Request $r, int $id)
-    {
-        DB::table('entrada_mercadoria')->where('id', $id)->update([
-            'fornecedor_id'    => $r->fornecedor_id,
-            'numero_nfe'       => $r->numero_nfe,
-            'serie'            => $r->serie,
-            'natureza_operacao' => $r->natureza_operacao,
-            'data_emissao'     => $r->data_emissao,
-            'observacao'       => $r->observacao,
-            'updated_at'       => now(),
-        ]);
-
-        return back()->with('ok', 'Entrada atualizada.');
-    }
-
-    // EXCLUIR
-    public function destroy(int $id)
-    {
-        DB::table('entrada_mercadoria')->where('id', $id)->delete();
-        return redirect()->route('entrada.index')->with('ok', 'Entrada removida.');
-    }
-
-    // use Illuminate\Http\Request;
-    // use Illuminate\Support\Facades\DB;
-
+    // ==========================================================
+    // APROVAR (mantive sua lógica)
+    // ==========================================================
     public function aprovar(int $id)
     {
         try {
-            // 1) Cabeçalho
             $entrada = DB::table('entrada_mercadoria as e')
                 ->leftJoin('fornecedor as f', 'f.id', '=', 'e.fornecedor_id')
                 ->select(
@@ -303,20 +345,14 @@ class EntradaMercadoriaController extends Controller
                 ->where('e.id', $id)
                 ->first();
 
-            if (!$entrada) {
-                return response()->json(['ok' => false, 'message' => 'Entrada não encontrada.'], 404);
-            }
+            if (!$entrada) return response()->json(['ok' => false, 'message' => 'Entrada não encontrada.'], 404);
 
-            if (mb_strtolower(trim((string)$entrada->status_conferencia)) !== 'completo') {
-                return response()->json([
-                    'ok' => false,
-                    'message' => 'Status de conferência não está "completo".'
-                ], 422);
+            if (mb_strtolower(trim((string) $entrada->status_conferencia)) !== 'completo') {
+                return response()->json(['ok' => false, 'message' => 'Status de conferência não está "completo".'], 422);
             }
 
             $isSemPedido = ($entrada->pedido_compra_id === null) || ($entrada->modo_inclusao === 'manual_sem_pedido');
 
-            // 2) Itens agregados
             $itens = DB::table('entrada_mercadoria_itens as ei')
                 ->leftJoin('produtos as p', 'p.id', '=', 'ei.produto_id')
                 ->select(
@@ -335,137 +371,128 @@ class EntradaMercadoriaController extends Controller
                 ->orderBy('ei.id')
                 ->get();
 
-            if ($itens->isEmpty()) {
-                return response()->json(['ok' => false, 'message' => 'Entrada sem itens.'], 422);
-            }
+            if ($itens->isEmpty()) return response()->json(['ok' => false, 'message' => 'Entrada sem itens.'], 422);
 
-            // 3) Filtra candidatos
             $erros = [];
             $candidatos = [];
-            foreach ($itens as $row) {
+
+            foreach ($itens as $idx => $row) {
                 $qtd = $row->qtd_nota_manual;
-                if ($qtd === null || (float)$qtd <= 0) {
+                if ($qtd === null || (float) $qtd <= 0) {
                     $erros[] = "Produto {$row->produto_id}: qtd_nota_manual ausente ou inválida.";
                     continue;
                 }
+
+                $this->assertEnderecoEntrada(
+                    $row->id_deposito ? (int) $row->id_deposito : null,
+                    $row->id_galpao   ? (int) $row->id_galpao   : null,
+                    $row->id_local    ? (int) $row->id_local    : null,
+                    $idx + 1
+                );
+
                 $candidatos[] = $row;
             }
 
             if (empty($candidatos)) {
-                return response()->json([
-                    'ok' => false,
-                    'message' => 'Nenhum item elegível para lançamento.',
-                    'detalhes' => $erros,
-                ], 422);
+                return response()->json(['ok' => false, 'message' => 'Nenhum item elegível para lançamento.', 'detalhes' => $erros], 422);
             }
 
-            // 4) Idempotência
-            // OBS: sua tabela lancamento_estoque_nv no store usa colunas id_produto, id_deposito, etc.
-            // Vamos padronizar aqui para as MESMAS colunas e regras:
             if ($isSemPedido) {
-                // Sem pedido: o store JÁ inseriu os lançamentos com id_entrada.
-                // Então, na aprovação, não relançamos — só marcamos aprovado/aprovado_em.
-                DB::table('entrada_mercadoria')
-                    ->where('id', $entrada->id)
-                    ->update([
-                        'status_aprovacao' => 'aprovado',
-                        'aprovado_em' => now(),
-                        'updated_at'  => now(),
-                    ]);
+                DB::table('entrada_mercadoria')->where('id', $entrada->id)->update([
+                    'status_aprovacao' => 'aprovado',
+                    'aprovado_em'      => now(),
+                    'updated_at'       => now(),
+                ]);
 
                 return response()->json([
-                    'ok' => true,
-                    'message' => 'Entrada aprovada (sem pedido). Estoque já foi lançado no store.',
+                    'ok'               => true,
+                    'message'          => 'Entrada aprovada (sem pedido). Estoque já foi lançado no store.',
                     'status_aprovacao' => 'aprovado',
-                    'alertas' => $erros,
+                    'alertas'          => $erros,
                 ]);
             }
 
-            // Com pedido: checa lançamentos existentes por id_pedido + produto + tipo='E'
-            $produtoIds = array_values(array_unique(array_map(fn($r) => (int)$r->produto_id, $candidatos)));
+            $produtoIds = array_values(array_unique(array_map(fn ($r) => (int) $r->produto_id, $candidatos)));
+
             $jaLancados = DB::table('lancamento_estoque_nv')
                 ->where('tipo', 'E')
-                ->where('id_pedido', $entrada->pedido_compra_id) // com pedido é != null
-                ->whereIn('produto_id', $produtoIds)             // <- usa id_produto (coerente com o store)
+                ->where('id_pedido', $entrada->pedido_compra_id)
+                ->whereIn('produto_id', $produtoIds)
                 ->pluck('produto_id')
                 ->all();
+
             $jaLancadosSet = array_fill_keys($jaLancados, true);
 
             $toInsert = [];
             $pulos = [];
 
             foreach ($candidatos as $row) {
-                if (isset($jaLancadosSet[(int)$row->produto_id])) {
-                    $pulos[] = (int)$row->produto_id;
+                if (isset($jaLancadosSet[(int) $row->produto_id])) {
+                    $pulos[] = (int) $row->produto_id;
                     continue;
                 }
+
                 $toInsert[] = [
-                    'produto_id'     => (int)$row->produto_id,
-                    'deposito_id'    => $row->id_deposito,   // pode ser null
-                    'galpao_id'      => $row->id_galpao,     // pode ser null
-                    'local_id'       => $row->id_local,      // pode ser null
+                    'produto_id'     => (int) $row->produto_id,
+                    'deposito_id'    => (int) $row->id_deposito,
+                    'galpao_id'      => (int) $row->id_galpao,
+                    'local_id'       => (int) $row->id_local,
                     'tipo'           => 'E',
-                    'qtd'            => (float)$row->qtd_nota_manual,
+                    'qtd'            => (float) $row->qtd_nota_manual,
                     'data_movimento' => now()->toDateString(),
                     'obc_lanc'       => 'Entrada de Mercadorias (aprovação)',
                     'num_nfe'        => $entrada->numero_nfe,
                     'id_pedido'      => $entrada->pedido_compra_id,
+                    'autoriza'       => 1,
                     'created_at'     => now(),
                     'updated_at'     => now(),
                 ];
             }
 
             DB::transaction(function () use ($toInsert, $entrada) {
-                if (!empty($toInsert)) {
-                    DB::table('lancamento_estoque_nv')->insert($toInsert);
-                }
+                if (!empty($toInsert)) DB::table('lancamento_estoque_nv')->insert($toInsert);
 
-                // Atualiza flags corretas
-                DB::table('entrada_mercadoria')
-                    ->where('id', $entrada->id)
-                    ->update([
-                        'status_aprovacao' => 'aprovado',        // <— coluna booleana/inteiro
-                        'aprovado_em' => now(),    // <— datetime
-                        'updated_at'  => now(),
-                    ]);
+                DB::table('entrada_mercadoria')->where('id', $entrada->id)->update([
+                    'status_aprovacao' => 'aprovado',
+                    'aprovado_em'      => now(),
+                    'updated_at'       => now(),
+                ]);
             });
 
             return response()->json([
-                'ok' => true,
-                'message' => 'Entrada aprovada e lançada no estoque.',
-                'status_aprovacao' => 'aprovado',
-                'inseridos' => count($toInsert),
+                'ok'                       => true,
+                'message'                  => 'Entrada aprovada e lançada no estoque.',
+                'status_aprovacao'         => 'aprovado',
+                'inseridos'                => count($toInsert),
                 'pulados_por_idempotencia' => $pulos,
-                'alertas' => $erros,
+                'alertas'                  => $erros,
             ]);
         } catch (\Throwable $e) {
             return response()->json([
-                'ok' => false,
+                'ok'      => false,
                 'message' => 'Falha ao aprovar/lançar estoque.',
-                'error' => $e->getMessage(),
+                'error'   => $e->getMessage(),
             ], 500);
         }
     }
 
-
-    // IMPORTAÇÃO DE XML
-    public function importXml(Request $r)
-    {
-        // placeholder: depois fazemos o parse e preenchemos a mesma estrutura de store()
-        return back()->with('ok', 'Importação de XML em desenvolvimento.');
-    }
-
+    // ==========================================================
+    // STORE (mantive seu store com poucos ajustes; está ok p/ partial)
+    // ==========================================================
     public function store(Request $request)
     {
-        // ===================== 1) Validação dinâmica =====================
         $modo = $request->input('entrada_modo'); // manual | manual_sem_pedido | xml
+
+        if ($modo === 'manual_sem_pedido' && !$request->filled('status_conferencia')) {
+            $request->merge(['status_conferencia' => 'completo']);
+        }
 
         $rules = [
             'entrada_modo'       => ['required', 'in:manual,manual_sem_pedido,xml'],
             'status_conferencia' => ['required', 'in:completo,divergente,incompleto'],
             'numero_nota'        => ['nullable', 'string', 'max:50'],
+            'obs_entrada'        => ['nullable', 'string', 'max:1000'],
 
-            // Itens (colunar)
             'itens.produto_id'   => ['required', 'array', 'min:1'],
             'itens.produto_id.*' => ['required', 'integer', 'exists:produtos,id'],
 
@@ -478,13 +505,15 @@ class EntradaMercadoriaController extends Controller
             'itens.valor_total'   => ['nullable', 'array'],
             'itens.valor_total.*' => ['nullable'],
 
-            // Endereço
             'itens.deposito_id'   => ['nullable', 'array'],
             'itens.deposito_id.*' => ['nullable', 'integer', 'exists:depositos,id'],
             'itens.galpao_id'     => ['nullable', 'array'],
             'itens.galpao_id.*'   => ['nullable', 'integer', 'exists:galpoes,id'],
             'itens.local_id'      => ['nullable', 'array'],
             'itens.local_id.*'    => ['nullable', 'integer', 'exists:locais,id'],
+
+            'itens.obs'          => ['nullable', 'array'],
+            'itens.obs.*'        => ['nullable', 'string', 'max:1000'],
         ];
 
         if ($modo === 'manual') {
@@ -496,13 +525,8 @@ class EntradaMercadoriaController extends Controller
             $rules['itens.serie']       = ['nullable', 'array'];
             $rules['itens.serie.*']     = ['nullable', 'string', 'max:100'];
             $rules['itens.qtd_pedido']  = ['nullable', 'array'];
-
             $rules['resumo.qtd_lancar'] = ['nullable', 'array'];
-        } elseif ($modo === 'manual_sem_pedido') {
-            $rules['pedido_compra_id']  = ['nullable'];
-            // << fornecedor_id NÃO obrigatório >>
-            $rules['fornecedor_id']     = ['nullable', 'integer', 'exists:fornecedor,id'];
-        } else { // xml
+        } else {
             $rules['pedido_compra_id']  = ['nullable'];
             $rules['fornecedor_id']     = ['nullable', 'integer', 'exists:fornecedor,id'];
         }
@@ -513,46 +537,50 @@ class EntradaMercadoriaController extends Controller
             'itens.produto_id.required' => 'Informe ao menos um item.',
             'itens.produto_id.*.exists' => 'Produto inválido em uma das linhas.',
         ]);
+
         if ($v->fails()) {
             return response()->json([
-                'ok' => false,
+                'ok'      => false,
                 'message' => 'Erros de validação.',
-                'errors' => $v->errors(),
+                'errors'  => $v->errors(),
             ], 422);
         }
 
-        // ===================== 2) Helper numérico =====================
+        // bloqueio noteiro
+        $itensInput   = $request->input('itens', []);
+        $produtoIdsIn = $itensInput['produto_id'] ?? [];
+        $this->assertProdutosEntradaSemNoteiro($produtoIdsIn);
+
         $toNum = function ($v) {
             if ($v === null || $v === '') return null;
-            return is_numeric($v) ? (float)$v : (float)str_replace(',', '.', (string)$v);
+            return is_numeric($v) ? (float) $v : (float) str_replace(',', '.', (string) $v);
         };
 
-        // ===================== 3) Normalização de fornecedor (evitar 0) =====================
         $normalizeFornecedor = function ($val) {
-            if ($val === null || $val === '' || (int)$val <= 0) return null;
-            return (int)$val;
+            if ($val === null || $val === '' || (int) $val <= 0) return null;
+            return (int) $val;
         };
 
         try {
-            // ===================== FLUXO: MANUAL SEM PEDIDO =====================
+            // ===== manual_sem_pedido (lança estoque e aprova)
             if ($modo === 'manual_sem_pedido') {
                 $entradaId = DB::transaction(function () use ($request, $toNum, $normalizeFornecedor) {
+                    $fornecedorId = $normalizeFornecedor($request->input('fornecedor_id'));
 
-                    $fornecedorId = $normalizeFornecedor($request->input('fornecedor_id')); // pode ser null
-
-                    // (1) Cabeçalho (fornecedor_id pode ser NULL)
                     $entradaId = DB::table('entrada_mercadoria')->insertGetId([
                         'pedido_compra_id'   => null,
-                        'fornecedor_id'      => $fornecedorId,   // << NUNCA 0 >>
+                        'fornecedor_id'      => $fornecedorId,
                         'modo_inclusao'      => 'manual_sem_pedido',
-                        'status_conferencia' => $request->status_conferencia,
+                        'status_conferencia' => $request->status_conferencia ?? 'completo',
                         'numero_nfe'         => $request->numero_nota,
+                        'observacao'         => $request->obs_entrada,
                         'data_entrada'       => now(),
+                        'status_aprovacao'   => 'aprovado',
+                        'aprovado_em'        => now(),
                         'created_at'         => now(),
                         'updated_at'         => now(),
                     ]);
 
-                    // (2) Itens (colunar)
                     $it       = $request->input('itens', []);
                     $prodIds  = $it['produto_id']   ?? [];
                     $qtds     = $it['qtd']          ?? [];
@@ -561,30 +589,27 @@ class EntradaMercadoriaController extends Controller
                     $deps     = $it['deposito_id']  ?? [];
                     $galps    = $it['galpao_id']    ?? [];
                     $locs     = $it['local_id']     ?? [];
+                    $obsArr   = $it['obs']          ?? [];
 
-                    // (2A) Agregar por produto
+                    // agrega por produto para salvar entrada_mercadoria_itens
                     $agg = [];
                     $n = count($prodIds);
 
                     for ($i = 0; $i < $n; $i++) {
-                        $pid   = (int)$prodIds[$i];
+                        $pid   = (int) $prodIds[$i];
                         $qtd   = $toNum($qtds[$i] ?? 0) ?? 0.0;
-                        $valor = $toNum($vlUnit[$i] ?? null);
-                        $depId = isset($deps[$i])  ? (int)$deps[$i]  : null;
-                        $galId = isset($galps[$i]) ? (int)$galps[$i] : null;
-                        $locId = isset($locs[$i])  ? (int)$locs[$i]  : null;
-
                         if ($qtd <= 0) continue;
 
-                        // Endereço obrigatório (Entrada)
+                        $valor = $toNum($vlUnit[$i] ?? null);
+                        $depId = isset($deps[$i])  ? (int) $deps[$i]  : null;
+                        $galId = isset($galps[$i]) ? (int) $galps[$i] : null;
+                        $locId = isset($locs[$i])  ? (int) $locs[$i]  : null;
+
                         $this->assertEnderecoEntrada($depId, $galId, $locId, $i + 1);
 
+                        $obsTxt = trim((string) ($obsArr[$i] ?? ''));
                         $valorTotalLinha = $toNum($vlTotalA[$i] ?? null);
-                        if ($valorTotalLinha === null) {
-                            $valorTotalLinha = ($valor !== null) ? round($qtd * $valor, 2) : 0.0;
-                        } else {
-                            $valorTotalLinha = round($valorTotalLinha, 2);
-                        }
+                        if ($valorTotalLinha === null) $valorTotalLinha = ($valor !== null) ? round($qtd * $valor, 2) : 0.0;
 
                         if (!isset($agg[$pid])) {
                             $agg[$pid] = [
@@ -594,23 +619,25 @@ class EntradaMercadoriaController extends Controller
                                 'id_deposito' => $depId,
                                 'id_galpao'   => $galId,
                                 'id_local'    => $locId,
+                                'obs'         => '',
                             ];
                         }
 
                         $agg[$pid]['qtd_total']   += $qtd;
                         $agg[$pid]['valor_total'] += $valorTotalLinha;
-                        if ($valor !== null)       $agg[$pid]['valor_unit'] = $valor;
+                        if ($valor !== null) $agg[$pid]['valor_unit'] = $valor;
 
                         $agg[$pid]['id_deposito'] = $depId;
                         $agg[$pid]['id_galpao']   = $galId;
                         $agg[$pid]['id_local']    = $locId;
+
+                        if ($obsTxt !== '') $agg[$pid]['obs'] = $agg[$pid]['obs'] ? ($agg[$pid]['obs'] . ' | ' . $obsTxt) : $obsTxt;
                     }
 
-                    // Persiste itens agregados
                     foreach ($agg as $pid => $row) {
                         $valorTotalToSave = $row['valor_total'];
                         if ($valorTotalToSave <= 0 && $row['valor_unit'] !== null) {
-                            $valorTotalToSave = round(($row['qtd_total'] ?? 0) * (float)$row['valor_unit'], 2);
+                            $valorTotalToSave = round(($row['qtd_total'] ?? 0) * (float) $row['valor_unit'], 2);
                         }
 
                         DB::table('entrada_mercadoria_itens')->insert([
@@ -625,27 +652,27 @@ class EntradaMercadoriaController extends Controller
                             'id_galpao'        => $row['id_galpao'],
                             'id_local'         => $row['id_local'],
                             'qtd_nota_manual'  => $row['qtd_total'],
+                            'obs'              => $row['obs'] ?: null,
                             'created_at'       => now(),
                             'updated_at'       => now(),
                         ]);
                     }
 
-                    // (2B) Lançamentos + saldos
+                    // lança em lancamento_estoque_nv + saldo
                     for ($i = 0; $i < $n; $i++) {
-                        $pid   = (int)$prodIds[$i];
-                        $qtd   = $toNum($qtds[$i] ?? 0) ?? 0.0;
+                        $pid = (int) $prodIds[$i];
+                        $qtd = $toNum($qtds[$i] ?? 0) ?? 0.0;
                         if ($qtd <= 0) continue;
 
-                        $depId = (int)($deps[$i]  ?? 0);
-                        $galId = (int)($galps[$i] ?? 0);
-                        $locId = (int)($locs[$i]  ?? 0);
+                        $depId = (int) ($deps[$i]  ?? 0);
+                        $galId = (int) ($galps[$i] ?? 0);
+                        $locId = (int) ($locs[$i]  ?? 0);
+
                         $this->assertEnderecoEntrada($depId, $galId, $locId, $i + 1);
 
-                        $valorUnit  = $toNum($vlUnit[$i]  ?? null);
+                        $valorUnit  = $toNum($vlUnit[$i] ?? null);
                         $valorTotal = $toNum($vlTotalA[$i] ?? null);
-                        if ($valorTotal === null && $valorUnit !== null) {
-                            $valorTotal = round($qtd * $valorUnit, 2);
-                        }
+                        if ($valorTotal === null && $valorUnit !== null) $valorTotal = round($qtd * $valorUnit, 2);
 
                         DB::table('lancamento_estoque_nv')->insert([
                             'produto_id'     => $pid,
@@ -659,6 +686,7 @@ class EntradaMercadoriaController extends Controller
                             'data_movimento' => now()->toDateString(),
                             'valor_unit'     => $valorUnit,
                             'valor_total'    => $valorTotal,
+                            'autoriza'       => 1,
                             'created_at'     => now(),
                             'updated_at'     => now(),
                         ]);
@@ -666,41 +694,24 @@ class EntradaMercadoriaController extends Controller
                         $this->upsertSaldoEntrada($pid, $depId, $galId, $locId, +$qtd);
                     }
 
-                    // (3) Já sai aprovado
-                    DB::table('entrada_mercadoria')
-                        ->where('id', $entradaId)
-                        ->update([
-                            'status_aprovacao' => 'aprovado',
-                            'aprovado_em'      => now(),
-                            'updated_at'       => now(),
-                        ]);
-
                     return $entradaId;
                 });
 
-                return response()->json([
-                    'ok'      => true,
-                    'id'      => $entradaId,
-                    'message' => 'Entrada manual (sem pedido) salva, lançada no estoque e aprovada.',
-                ]);
+                return response()->json(['ok' => true, 'id' => $entradaId, 'message' => 'Entrada manual (sem pedido) salva, lançada no estoque e aprovada.']);
             }
 
-            // ===================== FLUXO: MANUAL COM PEDIDO =====================
+            // ===== manual (com pedido) — salva e lança na aprovação
             if ($modo === 'manual') {
                 $entradaId = DB::transaction(function () use ($request, $toNum, $normalizeFornecedor) {
-
-                    // fornecedor do request (ou do pedido). Se nenhum, fica NULL.
                     $fornecedorId = $normalizeFornecedor($request->input('fornecedor_id'));
                     if ($fornecedorId === null) {
-                        $fornecedorId = DB::table('pedido_compra')
-                            ->where('id', $request->pedido_compra_id)
-                            ->value('id_fornecedor');
+                        $fornecedorId = DB::table('pedido_compra')->where('id', $request->pedido_compra_id)->value('id_fornecedor');
                         $fornecedorId = $normalizeFornecedor($fornecedorId);
                     }
 
                     $entradaId = DB::table('entrada_mercadoria')->insertGetId([
                         'pedido_compra_id'   => $request->pedido_compra_id,
-                        'fornecedor_id'      => $fornecedorId, // pode ser null
+                        'fornecedor_id'      => $fornecedorId,
                         'modo_inclusao'      => 'manual',
                         'status_conferencia' => $request->status_conferencia,
                         'numero_nfe'         => $request->numero_nota,
@@ -709,36 +720,31 @@ class EntradaMercadoriaController extends Controller
                         'updated_at'         => now(),
                     ]);
 
-                    // ... (restante do seu código deste fluxo permanece igual)
-                    // [mesmo que você já tinha, sem mudanças de regra]
-
-                    // ------- INÍCIO do trecho original dos itens -------
                     $it      = $request->input('itens', []);
-                    $prodIds = $it['produto_id']        ?? [];
-                    $qtdPed  = $it['qtd_pedido']        ?? [];
-                    $qtds    = $it['qtd']               ?? [];
-                    $vlUnit  = $it['valor_unit']        ?? [];
-                    $lotes   = $it['lote']              ?? [];
-                    $series  = $it['serie']             ?? [];
-                    $deps    = $it['deposito_id']       ?? [];
-                    $galpoes = $it['galpao_id']         ?? [];
-                    $locais  = $it['local_id']          ?? [];
+                    $prodIds = $it['produto_id']  ?? [];
+                    $qtdPed  = $it['qtd_pedido']  ?? [];
+                    $qtds    = $it['qtd']         ?? [];
+                    $vlUnit  = $it['valor_unit']  ?? [];
+                    $deps    = $it['deposito_id'] ?? [];
+                    $galps   = $it['galpao_id']   ?? [];
+                    $locs    = $it['local_id']    ?? [];
 
-                    $resumoLanc = $request->input('resumo.qtd_lancar', []); // [produto_id => qtd]
+                    $resumoLanc = $request->input('resumo.qtd_lancar', []);
 
-                    $agg  = [];
-                    $rows = [];
+                    $agg = [];
                     $n = count($prodIds);
 
                     for ($i = 0; $i < $n; $i++) {
-                        $pid = (int)$prodIds[$i];
+                        $pid = (int) $prodIds[$i];
+                        $qtdLinha    = $toNum($qtds[$i]   ?? 0) ?? 0.0;
+                        $qtdPedLinha = $toNum($qtdPed[$i] ?? 0) ?? 0.0;
+                        $valor       = $toNum($vlUnit[$i] ?? null);
 
-                        $qtdLinha      = $toNum($qtds[$i]   ?? 0) ?? 0.0;
-                        $qtdPedLinha   = $toNum($qtdPed[$i] ?? 0) ?? 0.0;
-                        $valor         = $toNum($vlUnit[$i] ?? null);
-                        $depId         = isset($deps[$i])    ? (int)$deps[$i]    : null;
-                        $galId         = isset($galpoes[$i]) ? (int)$galpoes[$i] : null;
-                        $locId         = isset($locais[$i])  ? (int)$locais[$i]  : null;
+                        $depId = isset($deps[$i])  ? (int) $deps[$i]  : null;
+                        $galId = isset($galps[$i]) ? (int) $galps[$i] : null;
+                        $locId = isset($locs[$i])  ? (int) $locs[$i]  : null;
+
+                        if ($qtdLinha > 0) $this->assertEnderecoEntrada($depId, $galId, $locId, $i + 1);
 
                         if (!isset($agg[$pid])) {
                             $agg[$pid] = [
@@ -754,18 +760,11 @@ class EntradaMercadoriaController extends Controller
 
                         $agg[$pid]['qtd_total']        += $qtdLinha;
                         $agg[$pid]['qtd_pedido_total'] += $qtdPedLinha;
+                        if ($valor !== null) $agg[$pid]['valor_unit'] = $valor;
 
-                        if ($valor !== null)  $agg[$pid]['valor_unit']  = $valor;
-                        if ($depId !== null)  $agg[$pid]['id_deposito'] = $depId;
-                        if ($galId !== null)  $agg[$pid]['id_galpao']   = $galId;
-                        if ($locId !== null)  $agg[$pid]['id_local']     = $locId;
-
-                        $rows[] = [
-                            'produto_id'   => $pid,
-                            'qtd'          => $qtdLinha,
-                            'lote'         => trim((string)($lotes[$i]  ?? '')),
-                            'numero_serie' => trim((string)($series[$i] ?? '')),
-                        ];
+                        if ($depId !== null) $agg[$pid]['id_deposito'] = $depId;
+                        if ($galId !== null) $agg[$pid]['id_galpao']   = $galId;
+                        if ($locId !== null) $agg[$pid]['id_local']    = $locId;
                     }
 
                     foreach ($agg as $pid => $row) {
@@ -785,32 +784,12 @@ class EntradaMercadoriaController extends Controller
                         ]);
                     }
 
-                    foreach ($rows as $r) {
-                        if ($r['lote'] === '' && $r['numero_serie'] === '') continue;
-
-                        DB::table('produto_lotes')->insert([
-                            'produto_id'      => $r['produto_id'],
-                            'pedido_id'       => $request->pedido_compra_id,
-                            'entrada_item_id' => null,
-                            'lote'            => ($r['lote'] !== ''  ? $r['lote']  : null),
-                            'numero_serie'    => ($r['numero_serie'] !== '' ? $r['numero_serie'] : null),
-                            'quantidade'      => ($r['qtd'] > 0 ? $r['qtd'] : 1),
-                            'created_at'      => now(),
-                            'updated_at'      => now(),
-                        ]);
-                    }
-
                     return $entradaId;
                 });
 
-                return response()->json([
-                    'ok'      => true,
-                    'id'      => $entradaId,
-                    'message' => 'Entrada (com pedido) salva. Lance o estoque na aprovação.',
-                ]);
+                return response()->json(['ok' => true, 'id' => $entradaId, 'message' => 'Entrada (com pedido) salva. Lance o estoque na aprovação.']);
             }
 
-            // ===================== FLUXO: XML (placeholder) =====================
             return back()->with('ok', 'Importação de XML em desenvolvimento.');
         } catch (\Throwable $e) {
             return response()->json([
@@ -821,12 +800,11 @@ class EntradaMercadoriaController extends Controller
         }
     }
 
-
-    // app/Http/Controllers/EntradaMercadoriaController.php
-
+    // ==========================================================
+    // Modal: itens da entrada
+    // ==========================================================
     public function itensEntrada(int $id)
     {
-        // Cabeçalho da entrada
         $entrada = DB::table('entrada_mercadoria as e')
             ->leftJoin('fornecedor as f', 'f.id', '=', 'e.fornecedor_id')
             ->leftJoin('pedido_compra as pc', 'pc.id', '=', 'e.pedido_compra_id')
@@ -835,20 +813,16 @@ class EntradaMercadoriaController extends Controller
                 'e.numero_nfe',
                 'e.status_conferencia',
                 'e.data_entrada',
-                'e.qtd_nota_manual',
                 'pc.id as pedido_compra_id',
                 'f.nome as fornecedor'
             )
             ->where('e.id', $id)->first();
 
-        if (!$entrada) {
-            return response()->json(['ok' => false, 'message' => 'Entrada não encontrada'], 404);
-        }
+        if (!$entrada) return response()->json(['ok' => false, 'message' => 'Entrada não encontrada'], 404);
 
-        // Itens detalhados
         $itens = DB::table('entrada_mercadoria_itens as i')
             ->leftJoin('produtos as p', 'p.id', '=', 'i.produto_id')
-            ->leftJoin('ncm as n', 'n.id', '=', 'i.ncm_id')                          // se existir a tabela ncm
+            ->leftJoin('ncm as n', 'n.id', '=', 'i.ncm_id')
             ->leftJoin('depositos as d', 'd.id', '=', 'i.id_deposito')
             ->leftJoin('galpoes as g', 'g.id', '=', 'i.id_galpao')
             ->leftJoin('locais  as l', 'l.id', '=', 'i.id_local')
@@ -863,20 +837,20 @@ class EntradaMercadoriaController extends Controller
                 'i.lote',
                 'i.numero_serie as serie',
                 'i.ncm_id',
-                'n.codigo as ncm_codigo',     // ajuste nome se diferente
+                'n.codigo as ncm_codigo',
                 'd.nome as deposito',
                 'g.nome as galpao',
-                DB::raw('COALESCE(l.local,"") as local')
+                DB::raw('COALESCE(l.local,"") as local'),
+                'i.obs'
             )
             ->where('i.entrada_id', $id)
             ->orderBy('i.id')
             ->get();
 
-        // Totais
         $totais = [
             'linhas'      => $itens->count(),
             'qtd'         => (float) $itens->sum('qtd'),
-            'valor_total' => (float) $itens->sum(fn($r) => (float)$r->valor_total),
+            'valor_total' => (float) $itens->sum(fn ($r) => (float) $r->valor_total),
         ];
 
         return response()->json([

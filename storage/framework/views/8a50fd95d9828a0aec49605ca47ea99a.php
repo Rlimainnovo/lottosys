@@ -82,16 +82,6 @@
 
         }
 
-        /*.left-menu ul ul {
-                                                                                                                                                                                                                                        height: 0;
-                                                                                                                                                                                                                                        visibility: hidden;
-                                                                                                                                                                                                                                        opacity: 0;
-                                                                                                                                                                                                                                        transition-property: height, visibility, opacity;
-                                                                                                                                                                                                                                        transition-duration: 0.5s, 0.7s, 0.7s;
-                                                                                                                                                                                                                                        transition-timing-function: cubic-bezier(0.075, 0.82, 0.165, 1);
-                                                                                                                                                                                                                                        transition-delay: .2s;
-                                                                                                                                                                                                                                    }*/
-
         .left-menu ul li.active ul {
             height: 100%;
             visibility: visible;
@@ -246,6 +236,14 @@
                                             Entrada de Mercadorias
                                         </a>
                                     </li>
+
+                                    
+                                    <li>
+                                        <a id="lanc-idunico-tab" data-bs-toggle="pill" href="#lanc_idunico"
+                                            role="tab" aria-controls="lanc_idunico" aria-selected="false">
+                                            Lançamento c/ ID Único
+                                        </a>
+                                    </li>
                                     <li>
                                         <a id="pedidos-saida-tab" data-bs-toggle="pill" href="#pedidos_saida"
                                             role="tab" aria-controls="pedidos_saida" aria-selected="false">
@@ -268,17 +266,50 @@
                             </li>
                             <li id="relatorios">
                                 <a href="#submenu5" data-bs-toggle="collapse">
-                                    <i class="icon-package" style="font-size: 20px;"></i> Relatórios <i
-                                        class="fa-solid fa-sort-down teste"></i></a>
+                                    <i class="icon-package" style="font-size: 20px;"></i> Relatórios
+                                    <i class="fa-solid fa-sort-down teste"></i>
+                                </a>
                                 <ul class="collapse" id="submenu5" data-bs-parent="#menu">
+                                    
                                     <li>
                                         <a id="rel-movmerc-tab" data-bs-toggle="pill" href="#movi_mercadorias"
                                             role="tab" aria-controls="movi_mercadorias" aria-selected="false">
                                             Movimentação de Mercadorias
                                         </a>
                                     </li>
+
+                                    
+                                    <li>
+                                        <a id="rel-estoque-prod-tab" data-bs-toggle="pill" href="#rel_estoque_prod"
+                                            role="tab" aria-controls="rel_estoque_prod" aria-selected="false">
+                                            Estoque por Produto (E/S/Disponível)
+                                        </a>
+                                    </li>
+
+                                    
+                                    <li>
+                                        <a id="rel-estoque-pos-tab" data-bs-toggle="pill" href="#rel_estoque_pos"
+                                            role="tab" aria-controls="rel_estoque_pos" aria-selected="false">
+                                            Estoque por Posição (Dep./Galpão/Local)
+                                        </a>
+                                    </li>
+
+                                    
+                                    <li>
+                                        <a id="rel-movprod-tab" data-bs-toggle="pill" href="#rel_mov_prod"
+                                            role="tab" aria-controls="rel_mov_prod" aria-selected="false">
+                                            Movimentos por Produto (Detalhado)
+                                        </a>
+                                    </li>
+                                    <li>
+                                        <a id="rel-noteiros-tab" data-bs-toggle="pill" href="#rel_noteiros"
+                                            role="tab" aria-controls="rel_noteiros" aria-selected="false">
+                                            Relatório de Identificações Únicas (ID Único) 
+                                        </a>
+                                    </li>
                                 </ul>
                             </li>
+
                             <li id="manutencao">
                                 <a href="#submenu6" data-bs-toggle="collapse">
                                     <i class="icon-settings" style="font-size: 20px;"></i> Manutenção
@@ -346,6 +377,11 @@
                                     aria-labelledby="entradas-merc-tab">
                                     <div id="retorno_entrada_mercadorias"></div>
                                 </div>
+                                
+                                <div class="tab-pane fade" id="lanc_idunico" role="tabpanel"
+                                    aria-labelledby="lanc-idunico-tab">
+                                    <div id="retorno_lanc_idunico"></div>
+                                </div>
                                 <div class="tab-pane fade" id="pedidos_saida" role="tabpanel"
                                     aria-labelledby="pedidos-saida-tab">
                                     <div id="retorno_pedidos_saida"></div>
@@ -361,6 +397,28 @@
                                 <div class="tab-pane fade" id="movi_mercadorias" role="tabpanel"
                                     aria-labelledby="rel-movmerc-tab">
                                     <div id="retorno_movmerc"></div>
+                                </div>
+                                
+                                <div class="tab-pane fade" id="rel_estoque_prod" role="tabpanel"
+                                    aria-labelledby="rel-estoque-prod-tab">
+                                    <div id="retorno_rel_estoque_prod"></div>
+                                </div>
+
+                                
+                                <div class="tab-pane fade" id="rel_estoque_pos" role="tabpanel"
+                                    aria-labelledby="rel-estoque-pos-tab">
+                                    <div id="retorno_rel_estoque_pos"></div>
+                                </div>
+
+                                
+                                <div class="tab-pane fade" id="rel_mov_prod" role="tabpanel"
+                                    aria-labelledby="rel-movprod-tab">
+                                    <div id="retorno_rel_mov_prod"></div>
+                                </div>
+                                
+                                <div class="tab-pane fade" id="rel_noteiros" role="tabpanel"
+                                    aria-labelledby="rel-noteiros-tab">
+                                    <div id="retorno_rel_noteiros"></div>
                                 </div>
                                 <div class="tab-pane fade" id="agrupamento_prod" role="tabpanel"
                                     aria-labelledby="ag-prod-tab">
@@ -1170,7 +1228,7 @@
             //galpoesPorDeposito: <?php echo json_encode(route('supplychain.galpoes.por_deposito', ['deposito' => '__ID__']), 512) ?>,
             //locaisPorGalpao: <?php echo json_encode(route('supplychain.locais.por_galpao', ['galpao' => '__ID__']), 512) ?>,
             fornecedoresSelect2: <?php echo json_encode(route('fornecedores.select2'), 15, 512) ?>, // GET ?q=
-            produtosSelect2: <?php echo json_encode(route('produtos.select2'), 15, 512) ?>, // GET ?q=
+            produtosSelect2: <?php echo json_encode(route('produtos.select2.semNoteiro'), 15, 512) ?>,
             aprovarTpl: <?php echo json_encode(route('entrada.aprovar', ['id' => '__ID__']), 512) ?>,
             itensEntradaTpl: <?php echo json_encode(route('entrada.itensEntrada', ['id' => '__ID__']), 512) ?>,
             produtosSaldo: <?php echo json_encode(route('produtos.saldo'), 15, 512) ?>,
@@ -1214,37 +1272,7 @@
         });
     </script>
 
-    <script>
-        window.SC_ROUTES = window.SC_ROUTES || {};
-        window.SC_ROUTES.pedidosSaida = Object.assign({}, window.SC_ROUTES.pedidosSaida, {
-            // páginas/CRUD
-            index: <?php echo json_encode(route('sc.pedidos_saida.index'), 15, 512) ?>,
-            create: <?php echo json_encode(route('sc.pedidos_saida.create'), 15, 512) ?>,
-            store: <?php echo json_encode(route('sc.pedidos_saida.store'), 15, 512) ?>,
-            list: <?php echo json_encode(route('sc.pedidos_saida.list'), 15, 512) ?>,
-            editTpl: <?php echo json_encode(route('sc.pedidos_saida.edit', ['id' => '__ID__']), 512) ?>,
-            destroyTpl: <?php echo json_encode(route('sc.pedidos_saida.destroy', ['id' => '__ID__']), 512) ?>,
-            cancelarTpl: <?php echo json_encode(route('sc.pedidos_saida.cancelar', ['id' => '__ID__']), 512) ?>,
-
-            // lista principal por status/aba
-            detalhesTpl: <?php echo json_encode(route('sc.pedidos_saida.detalhes_pedidosaida'), 15, 512) ?>, // GET ?dataId=0..8
-            detalhesProdutos: <?php echo json_encode(route('sc.pedidos_saida.detalhes_produtos'), 15, 512) ?>,
-
-            // verificar estoque (modal)
-            verificarEstoqueTpl: <?php echo json_encode(route('sc.pedidos_saida.verificar_estoque_pedido', ['pedidoId' => '__ID__']), 512) ?>, // GET json
-            aprovarTpl: <?php echo json_encode(route('sc.pedidos_saida.aprovar', ['id' => '__ID__']), 512) ?>, // POST (aceita terminal_id no body; backend pode ignorar)
-
-            // checklist produção (modal)
-            checklistTpl: <?php echo json_encode(route('sc.pedidos_saida.checklist_producao', ['pedidoId' => '__ID__']), 512) ?>, // GET json
-            salvarChecklist: <?php echo json_encode(route('sc.pedidos_saida.salvar_checklist'), 15, 512) ?>, // POST body: {pedido_id, checklist[]}
-
-            // utilitários de navegação (se já usa)
-            ordemServicoTpl: <?php echo json_encode(route('supplychain.pedidosaida_ordemservico', ['id' => '__ID__']), 512) ?>,
-            visualizarTpl: <?php echo json_encode(route('supplychain.pedidosaida_visu', ['id' => '__ID__']), 512) ?>
-        });
-    </script>
-    <script src="<?php echo e(asset('assets/js/loader_pedidoSaida.js')); ?>"></script>
-    <script src="<?php echo e(asset('assets/js/pedidoSaida.js')); ?>"></script>
+  
 
     
     <script>
@@ -1331,6 +1359,27 @@
     </script>
     <script src="<?php echo e(asset('assets/js/manutencao.js')); ?>"></script>
 
+    <script>
+        window.SC_ROUTES = window.SC_ROUTES || {};
+        window.SC_ROUTES.relEstoque = Object.assign({}, window.SC_ROUTES.relEstoque, {
+            estoqueProd: <?php echo json_encode(route('sc.rel.estoque_produto'), 15, 512) ?>,
+            estoquePos: <?php echo json_encode(route('sc.rel.estoque_posicao'), 15, 512) ?>,
+            movProd: <?php echo json_encode(route('sc.rel.mov_produto'), 15, 512) ?>,
+            noteiros: <?php echo json_encode(route('sc.rel.noteiros'), 15, 512) ?>,
+            buscarProdutos: <?php echo json_encode(route('sc.rel.buscar_produtos_rel'), 15, 512) ?>, // << AQUI
+        });
+    </script>
+    <script src="<?php echo e(asset('assets/js/rel_estoque.js')); ?>"></script>
+
+    <script>
+        window.SC_ROUTES = window.SC_ROUTES || {};
+        window.SC_ROUTES.estoqueUnique = Object.assign({}, window.SC_ROUTES.estoqueUnique, {
+            create: <?php echo json_encode(route('sc.estoque.unique.create'), 15, 512) ?>,
+            galpoesPorDepositoTplUniqe: <?php echo json_encode(route('sc.estoque.galpoes_por_depositoteste', ['id' => '__ID__']), 512) ?>,
+            locaisPorGalpaoTplUnique: <?php echo json_encode(route('sc.estoque.locais_por_galpaoteste', ['id' => '__ID__']), 512) ?>,
+        });
+    </script>
+    <script src="<?php echo e(asset('assets/js/loader_estoque_unique.js')); ?>"></script>
 
 
 

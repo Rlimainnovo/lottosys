@@ -834,13 +834,13 @@ $btn-color in (primary, $primary-color),
 
 .btn-primary {
   background-color: white !important;
-  border-color: orange !important;
+  border-color: #0094B5 !important;
 }
 
 
 .btn-secondary {
   background-color: white !important;
-  border-color: orange !important;
+  border-color: #0094B5!important;
 }
 
 #btn_cadastrar_bens_imob{
@@ -863,7 +863,7 @@ $btn-color in (primary, $primary-color),
   border-color: var(--theme-default) !important;
 
 }
-#btn_tudo, #btn_bens,#btn-add-selecionados,#btn_add_carrinho, #salvar_chamados, #btn_open_mdl_chamado, #btn_cadastrar_pedidoCompra, #Salvar_Chamado, #btn_create_chamados, #btn_create_chamados_novo, #retorno_salvar, #retorno_finalizar, #btn_filtrar_chamados, #save-local, #btn_salvar_cab, #btn_verificaestoque, #btn_buscar, #mov-buscar, #btn_alterar, #btn_entrada, #btnNovoDeposito, #btnSalvarEndereco, #btnFecharEndereco, #btnSalvarNovoGalpao, #btnFecharNovoGalpao, #aprovar_tudo, #aprovar_parcial, #btn_Conciliacao, #salvarChecklistProducao, #btn_cadastrar_pedidoSaida, #btn_modal_aplicar, #btn_alterar_pedidoCompra, #btn_aprovar_pedidoCompra, #btn_alterar_tributos, #btn_login, #btn_formEntradaConf, #btn_cadastrar_pedidoCompra, #btn_alterar_transp, #btn_cadastrar_transp, #btn_altera_bens, #btn_ponto, #btn_alterar_ponto, #btn_salvar_Ponto, #btn_alterar_Prod, #btn_salvar_Prod, #btn_cadastrar_ponto, #btn_cadastrar_fornecedores, #btn_cadastrar_fornecedores, #btn_c_custo, #btn_filtrar_cc, #btn_cadastrar_centro_custo, #btn_cadastrar_grupo_bens{
+#btn_tudo, #btn_bens, #saida_btnIrSelecionarVlt, #btnSelecionarVlts,  #btn-sm, #btn_incluir_saida, #btn-filtrar-posicao, #btn-unique, #btn_comentario, #btn-filtrar-noteiros, #btn-add-selecionados,#btn_add_carrinho, #salvar_chamados, #btn_open_mdl_chamado, #btn_cadastrar_pedidoCompra, #Salvar_Chamado, #btn_create_chamados, #btn_create_chamados_novo, #retorno_salvar, #retorno_finalizar, #btn_filtrar_chamados, #save-local, #btn_salvar_cab, #btn_verificaestoque, #btn_buscar, #mov-buscar, #btn_alterar, #btn_entrada, #btnNovoDeposito, #btnSalvarEndereco, #btnFecharEndereco, #btnSalvarNovoGalpao, #btnFecharNovoGalpao, #aprovar_tudo, #aprovar_parcial, #btn_Conciliacao, #salvarChecklistProducao, #btn_cadastrar_pedidoSaida, #btn_modal_aplicar, #btn_alterar_pedidoCompra, #btn_aprovar_pedidoCompra, #btn_alterar_tributos, #btn_login, #btn_formEntradaConf, #btn_cadastrar_pedidoCompra, #btn_alterar_transp, #btn_cadastrar_transp, #btn_altera_bens, #btn_ponto, #btn_alterar_ponto, #btn_salvar_Ponto, #btn_alterar_Prod, #btn_salvar_Prod, #btn_cadastrar_ponto, #btn_cadastrar_fornecedores, #btn_cadastrar_fornecedores, #btn_c_custo, #btn_filtrar_cc, #btn_cadastrar_centro_custo, #btn_cadastrar_grupo_bens{
 
   background-color: var(--theme-default) !important;
   border-color: var(--theme-default) !important;
@@ -890,8 +890,8 @@ $btn-color in (primary, $primary-color),
 (warning, $warning-color) {
   .btn-outline-#{$btn-name}-2x {
     border-width: 2px;
-    border-color: $btn-color;
-    color: $btn-color;
+    border-color: #0094B5;
+    color: #0094B5;
     background-color: transparent;
 
     &:hover,
@@ -899,8 +899,8 @@ $btn-color in (primary, $primary-color),
     &:active,
     &.active {
       color: $white !important;
-      background-color: rgba($btn-color, 1) !important;
-      border-color: rgba($btn-color, 1) !important;
+      background-color: rgba(#0094B5, 1) !important;
+      border-color: rgba(#0094B5, 1) !important;
       box-shadow: none;
     }
 
@@ -930,8 +930,8 @@ $btn-color in (primary, $primary-color),
 (dark, $dark-color),
 (warning, $warning-color) {
   .btn-outline-#{$btn-name} {
-    border-color: $btn-color;
-    color: $btn-color;
+    border-color: #0094B5;
+    color: #0094B5;
     background-color: transparent;
 
     @if($btn-name=="light") {
@@ -939,15 +939,15 @@ $btn-color in (primary, $primary-color),
     }
 
     &.disabled {
-      color: $btn-color;
-      border-color: $btn-color;
+      color: #0094B5;
+      border-color: #0094B5;
     }
 
     &:hover,
     &:active {
-      border-color: $btn-color !important;
+      border-color: #0094B5 !important;
       color: $white;
-      background-color: $btn-color !important;
+      background-color: #0094B5 !important;
     }
   }
 
@@ -969,8 +969,8 @@ $btn-color in (primary, $primary-color),
 
     + {
       .btn-outline-#{$btn-name} {
-        border-color: $btn-color !important;
-        color: $btn-color !important;
+        border-color: #0094B5 !important;
+        color: #0094B5 !important;
         background-color: transparent;
 
         @if($btn-name=="light") {

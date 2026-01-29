@@ -43,6 +43,8 @@ class BensImobilizadosController extends Controller
 
     public function index(Request $request)
     {
+
+        dd('teste');
         // 1) Monte os dados usados na lista (o mesmo que você já usa no parcial)
         $bens = DB::table('bens_imobilizado') // sem "s"
             ->orderBy('id', 'desc')

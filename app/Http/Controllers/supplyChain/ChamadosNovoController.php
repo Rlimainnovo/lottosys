@@ -9,11 +9,18 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
+use Illuminate\Support\Carbon;
 
 class ChamadosNovoController extends Controller
 {
-    /** Depósito padrão para lançamentos de materiais em chamado */
-    private int $DEFAULT_DEPOSITO = 4;
+    /**
+     * Depósito / Galpão padrão para lançamentos de materiais em chamado
+     *
+     * DEV: depósito 4 (Matéria-Prima)
+     * PROD: depósito 1
+     */
+    private int $DEFAULT_DEPOSITO = 1;
+    private int $DEFAULT_GALPAO   = 1;
 
     /* ------------------------ helpers ------------------------ */
 
@@ -46,7 +53,9 @@ class ChamadosNovoController extends Controller
     }
 
     /**
-     * Saldo disponível no depósito (E - S - reservas). Transferências TE/TS não entram.
+     * Saldo disponível no depósito (E - S - reservas).
+     * NÃO considera TE/TS.
+     * Apenas lançamentos autorizados (autoriza = 1).
      */
     private function saldoProduto(int $produtoId, int $depositoId): float
     {
@@ -57,6 +66,7 @@ class ChamadosNovoController extends Controller
             ")
             ->where('produto_id', $produtoId)
             ->where('deposito_id', $depositoId)
+            ->where('autoriza', 1)
             ->first();
 
         $entradas = (float) ($mov->entradas ?? 0);
@@ -78,7 +88,10 @@ class ChamadosNovoController extends Controller
         return max(0.0, ($entradas - $saidas) - $reservado);
     }
 
-    /** Saldo por local (E/TE - S/TS - reservas) */
+    /**
+     * Saldo por local (E/TE - S/TS - reservas).
+     * Apenas lançamentos autorizados (autoriza = 1).
+     */
     private function saldoProdutoLocal(int $produtoId, int $depositoId, int $galpaoId, int $localId): float
     {
         $mov = DB::table('lancamento_estoque_nv')
@@ -90,10 +103,11 @@ class ChamadosNovoController extends Controller
             ->where('deposito_id', $depositoId)
             ->where('galpao_id',   $galpaoId)
             ->where('local_id',    $localId)
+            ->where('autoriza', 1)
             ->first();
 
-        $entradas = (float)($mov->entradas ?? 0);
-        $saidas   = (float)($mov->saidas   ?? 0);
+        $entradas = (float) ($mov->entradas ?? 0);
+        $saidas   = (float) ($mov->saidas   ?? 0);
 
         $reservado = 0.0;
         if (Schema::hasTable('reservas_estoque') && Schema::hasColumn('reservas_estoque', 'local_id')) {
@@ -106,7 +120,46 @@ class ChamadosNovoController extends Controller
                 ->whereNull('consumido_em')
                 ->first();
 
-            $reservado = (float)($row->q ?? 0);
+            $reservado = (float) ($row->q ?? 0);
+        }
+
+        return max(0.0, ($entradas - $saidas) - $reservado);
+    }
+
+    /**
+     * Saldo disponível por depósito + galpão (E/TE - S/TS - reservas).
+     * Apenas lançamentos autorizados (autoriza = 1).
+     * Reservas por produto + depósito (sem filtrar galpão/local).
+     */
+    private function saldoProdutoDepGalpao(int $produtoId, int $depositoId, int $galpaoId): float
+    {
+        // MOVIMENTOS: E/TE e S/TS, filtrando depósito + galpão
+        $mov = DB::table('lancamento_estoque_nv')
+            ->selectRaw("
+                COALESCE(SUM(CASE WHEN tipo IN ('E','TE') THEN qtd ELSE 0 END),0) AS entradas,
+                COALESCE(SUM(CASE WHEN tipo IN ('S','TS') THEN qtd ELSE 0 END),0) AS saidas
+            ")
+            ->where('produto_id',  $produtoId)
+            ->where('deposito_id', $depositoId)
+            ->where('galpao_id',   $galpaoId)
+            ->where('autoriza', 1)
+            ->first();
+
+        $entradas = (float) ($mov->entradas ?? 0);
+        $saidas   = (float) ($mov->saidas   ?? 0);
+
+        // RESERVAS por produto + depósito
+        $reservado = 0.0;
+        if (Schema::hasTable('reservas_estoque')) {
+            $row = DB::table('reservas_estoque')
+                ->selectRaw('COALESCE(SUM(qtd_reservada),0) AS reservado')
+                ->where('id_produto',  $produtoId)
+                ->where('id_deposito', $depositoId)
+                ->where('status', 'reservado')
+                ->whereNull('consumido_em')
+                ->first();
+
+            $reservado = (float) ($row->reservado ?? 0);
         }
 
         return max(0.0, ($entradas - $saidas) - $reservado);
@@ -121,7 +174,7 @@ class ChamadosNovoController extends Controller
                AND TABLE_NAME   = 'manutencao_chamados'
              LIMIT 1
         ");
-        $next = (int)($row->next_id ?? 1);
+        $next = (int) ($row->next_id ?? 1);
         return sprintf('CH-%s-%06d', now()->format('Y'), $next);
     }
 
@@ -207,39 +260,64 @@ class ChamadosNovoController extends Controller
 
     public function lista(Request $r)
     {
-        $status = trim((string)$r->query('status', ''));
-        $tipo   = trim((string)$r->query('tipo', ''));
-        $q      = trim((string)$r->query('q', ''));
+        $status = trim((string) $r->query('status', ''));
+        $tipo   = trim((string) $r->query('tipo', ''));
+        $q      = trim((string) $r->query('q', ''));
 
-        $hasSolic = Schema::hasColumn('manutencao_chamados', 'solicitante_id');
+        $tbl = 'manutencao_chamados';
 
-        $select = "
-            mc.id,
-            mc.numero_chamado,
-            mc.status,
-            mc.tipo,
-            mc.operador_id,
-            mc.operador_local_id,
-            mc.equipamento_id," .
-            ($hasSolic ? " mc.solicitante_id," : "") . "
-            tc.categoria  as tipo_categoria,
-            tc.nome       as tipo_nome,
-            mc.created_at as data_abertura,
-            mc.data_inicio_execucao,
-            tu.first_name as tecnico_nome,
-            TIMESTAMPDIFF(HOUR, mc.created_at, NOW()) as horas_decorridas
-        ";
+        $hasSolic   = Schema::hasColumn($tbl, 'solicitante_id');
+        $hasOp      = Schema::hasColumn($tbl, 'operador_id');
+        $hasOpLoc   = Schema::hasColumn($tbl, 'operador_local_id');
+        $hasEquip   = Schema::hasColumn($tbl, 'equipamento_id');
+        $hasDataIni = Schema::hasColumn($tbl, 'data_inicio_execucao');
+        $hasTecId   = Schema::hasColumn($tbl, 'tecnico_id');
+        $hasNotiTec = Schema::hasColumn($tbl, 'tem_novo_comentario_tec');
+        $hasNotiCli = Schema::hasColumn($tbl, 'tem_novo_comentario_cli');
 
-        $qb = DB::table('manutencao_chamados as mc')
+        // monta colunas de forma segura
+        $cols = [
+            'mc.id',
+            'mc.numero_chamado',
+            'mc.status',
+            'mc.tipo',
+
+            $hasOp    ? 'mc.operador_id'       : 'NULL as operador_id',
+            $hasOpLoc ? 'mc.operador_local_id' : 'NULL as operador_local_id',
+            $hasEquip ? 'mc.equipamento_id'    : 'NULL as equipamento_id',
+
+            // solicitante
+            $hasSolic ? 'mc.solicitante_id'    : 'NULL as solicitante_id',
+
+            'tc.categoria  as tipo_categoria',
+            'tc.nome       as tipo_nome',
+
+            'mc.created_at as data_abertura',
+            $hasDataIni ? 'mc.data_inicio_execucao' : 'NULL as data_inicio_execucao',
+
+            $hasTecId ? 'tu.first_name as tecnico_nome' : 'NULL as tecnico_nome',
+
+            'TIMESTAMPDIFF(HOUR, mc.created_at, NOW()) as horas_decorridas',
+
+            // flags de notificação – se não existirem, voltam sempre 0
+            $hasNotiTec ? 'mc.tem_novo_comentario_tec' : '0 as tem_novo_comentario_tec',
+            $hasNotiCli ? 'mc.tem_novo_comentario_cli' : '0 as tem_novo_comentario_cli',
+        ];
+
+        $qb = DB::table($tbl . ' as mc')
             ->leftJoin('tipo_chamado as tc', 'tc.id', '=', 'mc.tipo_chamado_id')
             ->leftJoin('users as tu', 'tu.id', '=', 'mc.tecnico_id')
-            ->selectRaw($select)
-            ->orderByDesc('mc.created_at');
+            ->selectRaw(implode(",\n", $cols));
 
+        // filtro por dono (solicitante) se não for técnico
         $this->applyOwnerFilterIfNeeded($qb);
 
-        if ($status !== '' && strtolower($status) !== 'todos') $qb->where('mc.status', $status);
-        if ($tipo   !== '' && strtolower($tipo)   !== 'todos') $qb->where('mc.tipo', $tipo);
+        if ($status !== '' && strtolower($status) !== 'todos') {
+            $qb->where('mc.status', $status);
+        }
+        if ($tipo !== '' && strtolower($tipo) !== 'todos') {
+            $qb->where('mc.tipo', $tipo);
+        }
         if ($q !== '') {
             $like = "%{$q}%";
             $qb->where(function ($w) use ($like) {
@@ -249,61 +327,200 @@ class ChamadosNovoController extends Controller
             });
         }
 
-        $rows = $qb->get()->map(fn($x) => (array)$x)->all();
+        // últimas inserções primeiro
+        $qb->orderByDesc('mc.created_at')->orderByDesc('mc.id');
 
-        // Enriquecimentos externos — defensivos
-        $opMap = [];
+        $rows = $qb->get()->map(fn($x) => (array) $x)->all();
+
+        $statusOrder = [
+            'aberto'               => 10,
+            'em_andamento'         => 20,
+            'aguardando_peca'      => 30,
+            'aguardando_aprovacao' => 40,
+            'finalizado'           => 90,
+            'cancelado'            => 99,
+        ];
+
+        $opMap  = [];
         $locMap = [];
         $maqMap = [];
+
+        // ---------- Operadores ----------
         try {
             $json = Http::timeout(8)->get('https://www.geckobrasil.com/api/lottosys/api_dados_operadores.php')->json();
-            $ops = $json['operadores'] ?? $json ?? [];
+            $ops  = $json['operadores'] ?? $json ?? [];
             foreach ($ops as $op) {
-                $id = (string)($op['id'] ?? '');
-                $nm = trim((string)($op['nome'] ?? ''));
-                if ($id && $nm) $opMap[$id] = $nm;
+                $id = (string) ($op['id'] ?? '');
+                $nm = trim((string) ($op['nome'] ?? ''));
+                if (!$id || !$nm) continue;
+
+                $opMap[$id] = [
+                    'nome'   => $nm,
+                    'email'  => trim((string) ($op['email']  ?? '')),
+                    'status' => trim((string) ($op['status'] ?? '')),
+                ];
             }
         } catch (\Throwable $e) {
+            // silencioso
         }
+
+        // ---------- Locais ----------
         try {
             $resp = Http::timeout(10)->get('https://www.geckobrasil.com/api/lottosys/api_locais_operador.php')->json();
             $locais = [];
             if (is_array($resp)) {
-                if (!empty($resp['locais'])) $locais = $resp['locais'];
-                else foreach ($resp as $maybeOp)
-                    if (!empty($maybeOp['locais'])) $locais = array_merge($locais, $maybeOp['locais']);
+                if (!empty($resp['locais'])) {
+                    $locais = $resp['locais'];
+                } else {
+                    foreach ($resp as $maybeOp) {
+                        if (!empty($maybeOp['locais'])) {
+                            $locais = array_merge($locais, $maybeOp['locais']);
+                        }
+                    }
+                }
             }
+
             foreach ($locais as $l) {
-                $id = (string)($l['id_local'] ?? $l['id'] ?? '');
+                $id = (string) ($l['id_local'] ?? $l['id'] ?? '');
                 if (!$id) continue;
-                $nome = trim((string)($l['nome'] ?? $l['descricao'] ?? $l['local'] ?? 'Local'));
-                $rua = trim((string)($l['endereco'] ?? $l['rua'] ?? ''));
-                $locMap[$id] = $rua ? ("$nome — $rua") : $nome;
-            }
-        } catch (\Throwable $e) {
-        }
-        try {
-            $resp = Http::timeout(10)->get('https://www.geckobrasil.com/api/lottosys/api_vw_maquinas.php')->json();
-            $arr = is_array($resp) ? (array_key_exists('maquinas', $resp) ? $resp['maquinas'] : $resp) : [];
-            foreach ($arr as $m) {
-                $id = (string)($m['id'] ?? $m['numero'] ?? '');
-                if (!$id) continue;
-                $nome = trim((string)($m['nome'] ?? $m['descricao'] ?? ''));
-                $maqMap[$id] = $nome ? ("$id — $nome") : $id;
+
+                $nome   = trim((string) ($l['nome'] ?? $l['descricao'] ?? $l['local'] ?? 'Local'));
+                $rua    = trim((string) ($l['endereco'] ?? $l['rua'] ?? ''));
+                $bairro = trim((string) ($l['bairro'] ?? ''));
+                $cep    = trim((string) ($l['cep'] ?? ''));
+
+                $locMap[$id] = [
+                    'nome'            => $nome,
+                    'rua'             => $rua,
+                    'estabelecimento' => trim((string) ($l['estabelecimento'] ?? '')),
+                    'business'        => trim((string) ($l['business'] ?? '')),
+                    'bairro'          => $bairro,
+                    'cep'             => $cep,
+                    'responsavel'     => trim((string) ($l['responsavel']     ?? $l['responsavel_pdv'] ?? '')),
+                    'contato'         => trim((string) ($l['contato_pdv']     ?? $l['contato']        ?? '')),
+                ];
             }
         } catch (\Throwable $e) {
         }
 
-        $out = array_map(function (array $r) use ($opMap, $locMap, $maqMap) {
-            $r['operador_nome']       = $opMap[(string)($r['operador_id'] ?? '')]        ?? null;
-            $r['operador_local_nome'] = $locMap[(string)($r['operador_local_id'] ?? '')] ?? null;
-            $r['equipamento_nome']    = $maqMap[(string)($r['equipamento_id'] ?? '')]    ?? null;
-            $r['cliente_nome']        = $r['operador_local_nome'];
+        // ---------- Máquinas ----------
+        try {
+            $resp = Http::timeout(10)->get('https://www.geckobrasil.com/api/lottosys/api_vw_maquinas.php')->json();
+            $arr  = is_array($resp)
+                ? (array_key_exists('maquinas', $resp) ? $resp['maquinas'] : $resp)
+                : [];
+
+            foreach ($arr as $m) {
+                $id = (string) ($m['numero'] ?? $m['id'] ?? $m['id_maquina'] ?? '');
+                if (!$id) continue;
+
+                $nome   = trim((string) ($m['nome'] ?? $m['descricao'] ?? ''));
+                $jogo   = trim((string) ($m['jogo'] ?? ''));
+                $status = trim((string) ($m['status'] ?? ''));
+
+                $label = $nome ? ($id . ' — ' . $nome) : $id;
+
+                $maqMap[$id] = [
+                    'label'  => $label,
+                    'nome'   => $nome,
+                    'jogo'   => $jogo,
+                    'status' => $status,
+                ];
+            }
+        } catch (\Throwable $e) {
+        }
+
+        // ---------- Montagem final p/ DataTables ----------
+        $out = array_map(function (array $r) use ($opMap, $locMap, $maqMap, $statusOrder) {
+
+            $r['categoria'] = $r['tipo_categoria'] ?? null;
+            $r['tipo']      = $r['tipo_nome']      ?? ($r['tipo'] ?? null);
+
+            $r['status_ord'] = $statusOrder[$r['status']] ?? 999;
+
+            $r['tem_novo_comentario_tec'] = (int) ($r['tem_novo_comentario_tec'] ?? 0);
+            $r['tem_novo_comentario_cli'] = (int) ($r['tem_novo_comentario_cli'] ?? 0);
+
+            // Operador
+            $opKey  = (string) ($r['operador_id'] ?? '');
+            $opInfo = $opMap[$opKey] ?? null;
+
+            if (is_array($opInfo)) {
+                $r['operador_nome']   = $opInfo['nome']   ?: '-';
+                $r['operador_email']  = $opInfo['email']  ?: null;
+                $r['operador_status'] = $opInfo['status'] ?: null;
+            } else {
+                $r['operador_nome']   = $opInfo ?: '-';
+                $r['operador_email']  = null;
+                $r['operador_status'] = null;
+            }
+
+            // Local / Cliente
+            $locKey  = (string) ($r['operador_local_id'] ?? '');
+            $locInfo = $locMap[$locKey] ?? null;
+
+            if (is_array($locInfo)) {
+                $nome = $locInfo['nome'] ?? 'Local';
+                $rua  = $locInfo['rua']  ?? '';
+
+                $r['operador_local_nome'] = $rua ? ($nome . ' — ' . $rua) : $nome;
+
+                $r['cliente_nome']            = $nome;
+                $r['cliente_estabelecimento'] = $locInfo['estabelecimento'] ?: null;
+                $r['cliente_business']        = $locInfo['business']        ?: null;
+                $r['cliente_bairro']          = $locInfo['bairro']          ?: null;
+                $r['cliente_cep']             = $locInfo['cep']             ?: null;
+                $r['cliente_responsavel']     = $locInfo['responsavel']     ?: null;
+                $r['cliente_contato']         = $locInfo['contato']         ?: null;
+
+                $partesEnd = [];
+                if (!empty($locInfo['rua']))    $partesEnd[] = $locInfo['rua'];
+                if (!empty($locInfo['bairro'])) $partesEnd[] = 'Bairro ' . $locInfo['bairro'];
+                if (!empty($locInfo['cep']))    $partesEnd[] = 'CEP ' . $locInfo['cep'];
+                $r['cliente_endereco'] = $partesEnd ? implode(' — ', $partesEnd) : null;
+            } else {
+                $r['operador_local_nome'] = $locInfo ?: '-';
+                $r['cliente_nome']        = $r['operador_local_nome'];
+                $r['cliente_estabelecimento'] = null;
+                $r['cliente_business']        = null;
+                $r['cliente_bairro']          = null;
+                $r['cliente_cep']             = null;
+                $r['cliente_responsavel']     = null;
+                $r['cliente_contato']         = null;
+                $r['cliente_endereco']        = null;
+            }
+
+            // Equipamento
+            $eqKey  = (string) ($r['equipamento_id'] ?? '');
+            $eqInfo = $maqMap[$eqKey] ?? null;
+
+            if (is_array($eqInfo)) {
+                $r['equipamento']        = $eqInfo['label'] ?: '-';
+                $r['equipamento_nome']   = $eqInfo['nome']  ?: null;
+                $r['equipamento_jogo']   = $eqInfo['jogo']  ?: null;
+                $r['equipamento_status'] = $eqInfo['status'] ?: null;
+            } else {
+                $r['equipamento']        = $eqInfo ?: '-';
+                $r['equipamento_nome']   = null;
+                $r['equipamento_jogo']   = null;
+                $r['equipamento_status'] = null;
+            }
+
+            $r['abertura_dt'] = $r['data_abertura']
+                ? Carbon::parse($r['data_abertura'])->format('d/m/Y, H:i')
+                : null;
+
+            $showUrl = route('supplychain.chamados.show', ['id' => $r['id']]);
+            $r['acoes'] = '<a href="' . $showUrl . '" class="btn btn-outline-warning btn-sm" title="Visualizar">
+                 <i class="fa fa-eye"></i>
+               </a>';
+
             return $r;
         }, $rows);
 
         return response()->json(['data' => $out]);
     }
+
 
     /* ------------------------ criação ------------------------ */
 
@@ -326,18 +543,17 @@ class ChamadosNovoController extends Controller
             'sla_horas'               => 'nullable|integer',
             'executor_nome'           => 'nullable|string|max:150',
             'data_exec_prevista'      => 'nullable|date',
+
+            'operador_id'             => 'nullable|integer',
+            'local_operador_id'       => 'nullable|integer',
             'operador_local_nome'     => 'nullable|string|max:120',
+
             'equipamento_id'          => 'nullable|integer',
-            'precisa_os'              => 'nullable|boolean',
             'equipamentos'            => 'nullable|array',
+
+            'precisa_os'              => 'nullable|boolean',
             'solicitante_id'          => 'nullable|integer',
         ];
-
-        $isExterna = Str::slug((string)$r->input('categoria', ''), '_') === 'manutencao_externa';
-        if ($isExterna) {
-            $baseRules['operador_id']       = ['required'];
-            $baseRules['local_operador_id'] = ['required'];
-        }
 
         $r->validate($baseRules);
 
@@ -346,29 +562,36 @@ class ChamadosNovoController extends Controller
             return response()->json(['ok' => false, 'error' => 'Tipo de chamado inválido/inativo.'], 422);
         }
 
-        $cat       = Str::slug((string)($tipoRow->categoria ?? $r->input('categoria', '')), '_');
-        $precisaOs = (int) $r->boolean('precisa_os', (bool)($tipoRow->exige_pecas ?? false));
+        $cat       = Str::slug((string) ($tipoRow->categoria ?? $r->input('categoria', '')), '_');
+        $precisaOs = (int) $r->boolean('precisa_os', (bool) ($tipoRow->exige_pecas ?? false));
         $tipoEnum  = match ($cat) {
             'suporte', 'suporte_remoto' => 'suporte_remoto',
             default                     => $precisaOs ? 'manutencao_com_pecas' : 'manutencao_sem_pecas',
         };
+
+        $equipArray = collect((array) $r->input('equipamentos', []))
+            ->map(fn($v) => (int) $v)
+            ->filter(fn($v) => $v > 0)
+            ->values();
+
+        $equipPrincipal = $equipArray->first() ?: (int) $r->input('equipamento_id') ?: null;
 
         try {
             DB::beginTransaction();
             $now = now();
 
             $data = [
-                'operador_id'          => $isExterna ? $r->input('operador_id') : null,
+                'operador_id'          => $r->input('operador_id') ?: null,
+                'operador_local_id'    => $r->input('local_operador_id') ?: null,
+                'operador_local_nome'  => $r->input('operador_local_nome') ?: null,
+
                 'tipo'                 => $tipoEnum,
                 'tipo_chamado_id'      => $tipoRow->id ?? null,
                 'precisa_os'           => $precisaOs,
                 'executor_nome'        => $r->input('executor_nome'),
-                'operador_local_id'    => $isExterna ? $r->input('local_operador_id') : null,
-                'operador_local_nome'  => $isExterna ? $r->input('operador_local_nome') : null,
                 'data_exec_prevista'   => $r->input('data_exec_prevista'),
 
-                // endereço/estoque
-                'equipamento_id'       => $r->input('equipamento_id'),
+                'equipamento_id'       => $equipPrincipal,
                 'deposito_id'          => $r->input('deposito_id'),
                 'galpao_id'            => $r->input('galpao_id'),
                 'local_id'             => $r->input('local_id'),
@@ -382,7 +605,15 @@ class ChamadosNovoController extends Controller
             ];
 
             if (Schema::hasColumn('manutencao_chamados', 'solicitante_id')) {
-                $data['solicitante_id'] = (int)($r->input('solicitante_id') ?: Auth::id());
+                $data['solicitante_id'] = (int) ($r->input('solicitante_id') ?: Auth::id());
+            }
+
+            // flags de notificação começam zeradas
+            if (Schema::hasColumn('manutencao_chamados', 'tem_novo_comentario_tec')) {
+                $data['tem_novo_comentario_tec'] = 0;
+            }
+            if (Schema::hasColumn('manutencao_chamados', 'tem_novo_comentario_cli')) {
+                $data['tem_novo_comentario_cli'] = 0;
             }
 
             $id = DB::table('manutencao_chamados')->insertGetId($data);
@@ -393,24 +624,18 @@ class ChamadosNovoController extends Controller
                 'updated_at'     => $now,
             ]);
 
-            if ($isExterna) {
-                $equipArray = (array) $r->input('equipamentos', []);
-                $single     = $r->input('equipamento_id');
-                if ($single) $equipArray[] = $single;
+            if ($equipArray->isNotEmpty()) {
+                $rows = $equipArray->unique()->values()->map(fn($eqId) => [
+                    'chamado_id'     => $id,
+                    'equipamento_id' => $eqId,
+                    'created_at'     => $now,
+                ])->all();
 
-                $equipIds = collect($equipArray)->map(fn($v) => (int)$v)->filter(fn($v) => $v > 0)->unique()->values();
-                if ($equipIds->isNotEmpty()) {
-                    $rows = $equipIds->map(fn($eqId) => [
-                        'chamado_id' => $id,
-                        'equipamento_id' => $eqId,
-                        'created_at' => $now
-                    ])->all();
-                    DB::table('manutencao_chamado_equipamentos')->insert($rows);
-                }
+                DB::table('manutencao_chamado_equipamentos')->insert($rows);
             }
 
             DB::commit();
-            return response()->json(['ok' => true, 'id' => (int)$id, 'numero' => $numero]);
+            return response()->json(['ok' => true, 'id' => (int) $id, 'numero' => $numero]);
         } catch (\Throwable $e) {
             DB::rollBack();
             return response()->json(['ok' => false, 'error' => $e->getMessage()], 422);
@@ -431,7 +656,7 @@ class ChamadosNovoController extends Controller
                 'mc.*',
                 'tu.first_name as tecnico_nome',
                 DB::raw('tc.nome as tipo_nome'),
-                DB::raw('tc.categoria as tipo_categoria')
+                DB::raw('tc.categoria as tipo_categoria'),
             ]);
         abort_if(!$ch, 404);
 
@@ -440,22 +665,119 @@ class ChamadosNovoController extends Controller
             !$this->isTech() &&
             Schema::hasColumn('manutencao_chamados', 'solicitante_id')
         ) {
-            abort_if((int)$ch->solicitante_id !== (int)Auth::id(), 403);
+            abort_if((int) $ch->solicitante_id !== (int) Auth::id(), 403);
         }
 
-        // <<< NOVO: buscar OS já existente do chamado
+        // ao abrir o show, limpamos o flag de notificação do "lado" que está visualizando
+        if (
+            Schema::hasColumn('manutencao_chamados', 'tem_novo_comentario_tec') &&
+            Schema::hasColumn('manutencao_chamados', 'tem_novo_comentario_cli')
+        ) {
+            $now = now();
+            if ($this->isTech()) {
+                DB::table('manutencao_chamados')
+                    ->where('id', (int) $id)
+                    ->update([
+                        'tem_novo_comentario_tec' => 0,
+                        'updated_at'              => $now,
+                    ]);
+            } elseif (
+                Schema::hasColumn('manutencao_chamados', 'solicitante_id') &&
+                Auth::check() &&
+                (int) $ch->solicitante_id === (int) Auth::id()
+            ) {
+                DB::table('manutencao_chamados')
+                    ->where('id', (int) $id)
+                    ->update([
+                        'tem_novo_comentario_cli' => 0,
+                        'updated_at'              => $now,
+                    ]);
+            }
+        }
+
         $os = DB::table('manutencao_ordens')
-            ->where('chamado_id', (int)$id)
+            ->where('chamado_id', (int) $id)
             ->orderByDesc('id')
             ->first(['id', 'numero_os']);
 
-        // <<< NOVO: rotas para o Blade/JS habilitar "Gerar OS" e "Imprimir OS"
         $routes = [
             'gerarOS' => route('supplychain.chamados.gerarOS', ['id' => $id]),
             'printOS' => $os ? route('supplychain.chamados.ordens.print', ['id' => $os->id]) : null,
         ];
 
-        return view('supplychain.chamados.show', compact('ch', 'os', 'routes'));
+        $base = rtrim('https://www.geckobrasil.com/api/lottosys', '/');
+
+        $fetch = function (string $endpoint, array $params = [], string $method = 'GET') use ($base) {
+            try {
+                $http = Http::timeout(8)->acceptJson();
+                $res  = $method === 'POST'
+                    ? $http->post($base . '/' . ltrim($endpoint, '/'), $params)
+                    : $http->get($base . '/' . ltrim($endpoint, '/'), $params);
+
+                return $res->ok() ? $res->json() : null;
+            } catch (\Throwable $e) {
+                return null;
+            }
+        };
+
+        $operador = null;
+        if ($ch->operador_id) {
+            $raw = $fetch('api_dados_operadores.php');
+            if (is_array($raw)) {
+                $lista = $raw['operadores'] ?? $raw;
+                foreach ($lista as $op) {
+                    $idOp = (string) ($op['id'] ?? $op['id_operador'] ?? '');
+                    if ($idOp === (string) $ch->operador_id) {
+                        $operador = (object) $op;
+                        break;
+                    }
+                }
+            }
+        }
+
+        $local = null;
+        if ($ch->operador_local_id) {
+            $raw = $fetch('api_locais_operador.php');
+            $locais = [];
+
+            if (is_array($raw)) {
+                if (!empty($raw['locais']) && is_array($raw['locais'])) {
+                    $locais = $raw['locais'];
+                } else {
+                    foreach ($raw as $maybeOp) {
+                        if (!empty($maybeOp['locais']) && is_array($maybeOp['locais'])) {
+                            $locais = array_merge($locais, $maybeOp['locais']);
+                        }
+                    }
+                }
+            }
+
+            foreach ($locais as $l) {
+                $idLocal = (string) ($l['id_local'] ?? $l['id'] ?? '');
+                if ($idLocal === (string) $ch->operador_local_id) {
+                    $local = (object) $l;
+                    break;
+                }
+            }
+        }
+
+        $equip = null;
+        if ($ch->equipamento_id) {
+            $raw = $fetch('api_vw_maquinas.php');
+            $arr = is_array($raw)
+                ? (array_key_exists('maquinas', $raw) ? $raw['maquinas'] : $raw)
+                : [];
+
+            foreach ($arr as $m) {
+                $numero = (string) ($m['numero'] ?? $m['id'] ?? $m['id_maquina'] ?? '');
+                if ($numero === (string) $ch->equipamento_id) {
+                    $equip = (object) $m;
+                    break;
+                }
+            }
+        }
+
+        return view('supplychain.chamados.show', compact('ch', 'os', 'routes', 'operador', 'local', 'equip'));
     }
 
     /* ------------------------ comentários ------------------------ */
@@ -464,9 +786,38 @@ class ChamadosNovoController extends Controller
     {
         $this->guardNumericId($id);
 
+        // ao carregar os comentários, também limpamos o flag de quem está lendo
+        if (
+            Schema::hasColumn('manutencao_chamados', 'tem_novo_comentario_tec') &&
+            Schema::hasColumn('manutencao_chamados', 'tem_novo_comentario_cli')
+        ) {
+            $now = now();
+            if ($this->isTech()) {
+                DB::table('manutencao_chamados')
+                    ->where('id', (int) $id)
+                    ->update([
+                        'tem_novo_comentario_tec' => 0,
+                        'updated_at'              => $now,
+                    ]);
+            } elseif (Schema::hasColumn('manutencao_chamados', 'solicitante_id') && Auth::check()) {
+                $ch = DB::table('manutencao_chamados')
+                    ->select('id', 'solicitante_id')
+                    ->where('id', (int) $id)
+                    ->first();
+                if ($ch && (int) $ch->solicitante_id === (int) Auth::id()) {
+                    DB::table('manutencao_chamados')
+                        ->where('id', (int) $id)
+                        ->update([
+                            'tem_novo_comentario_cli' => 0,
+                            'updated_at'              => $now,
+                        ]);
+                }
+            }
+        }
+
         $rows = DB::table('manutencao_chamados_comentarios as cc')
             ->join('users as u', 'u.id', '=', 'cc.usuario_id')
-            ->where('cc.chamado_id', (int)$id)
+            ->where('cc.chamado_id', (int) $id)
             ->orderBy('cc.created_at')
             ->get(['cc.*', 'u.first_name as autor']);
 
@@ -480,7 +831,7 @@ class ChamadosNovoController extends Controller
         $isOwner = false;
         if (Schema::hasColumn('manutencao_chamados', 'solicitante_id') && Auth::check()) {
             $isOwner = DB::table('manutencao_chamados')
-                ->where('id', (int)$id)
+                ->where('id', (int) $id)
                 ->where('solicitante_id', Auth::id())
                 ->exists();
         }
@@ -489,15 +840,39 @@ class ChamadosNovoController extends Controller
         $r->validate([
             'usuario_id'      => 'required|integer',
             'comentario'      => 'required|string',
-            'visivel_cliente' => 'nullable|boolean'
+            'visivel_cliente' => 'nullable|boolean',
         ]);
 
         DB::statement('CALL sp_chamado_comentar(?, ?, ?, ?)', [
-            (int)$id,
+            (int) $id,
             (int) $r->usuario_id,
             $r->comentario,
             $r->boolean('visivel_cliente', false) ? 1 : 0,
         ]);
+
+        // Atualiza flags de notificação simples
+        if (
+            Schema::hasColumn('manutencao_chamados', 'tem_novo_comentario_tec') &&
+            Schema::hasColumn('manutencao_chamados', 'tem_novo_comentario_cli')
+        ) {
+            $now    = now();
+            $isTech = $this->isTech();
+            $update = ['updated_at' => $now];
+
+            if ($isTech) {
+                // técnico comentou → cliente tem comentário novo
+                $update['tem_novo_comentario_cli'] = 1;
+                $update['tem_novo_comentario_tec'] = 0;
+            } else {
+                // cliente/solicitante comentou → técnico tem comentário novo
+                $update['tem_novo_comentario_tec'] = 1;
+                $update['tem_novo_comentario_cli'] = 0;
+            }
+
+            DB::table('manutencao_chamados')
+                ->where('id', (int) $id)
+                ->update($update);
+        }
 
         return response()->json(['ok' => true]);
     }
@@ -544,13 +919,13 @@ class ChamadosNovoController extends Controller
 
         $ch = DB::table('manutencao_chamados')
             ->select('id', 'status', 'tecnico_id', 'data_inicio_execucao', 'observacoes')
-            ->where('id', (int)$id)
+            ->where('id', (int) $id)
             ->first();
 
         if (!$ch) return response()->json(['ok' => false, 'error' => 'Chamado inexistente.'], 404);
 
         $now   = now();
-        $tecId = (int)($r->input('tecnico_responsavel_id') ?: Auth::id());
+        $tecId = (int) ($r->input('tecnico_responsavel_id') ?: Auth::id());
 
         $update = ['status' => $status, 'updated_at' => $now];
 
@@ -559,7 +934,7 @@ class ChamadosNovoController extends Controller
             if (empty($ch->data_inicio_execucao)) $update['data_inicio_execucao'] = $now;
         }
 
-        if ($obs = trim((string)$r->input('obs', ''))) {
+        if ($obs = trim((string) $r->input('obs', ''))) {
             $user = Auth::user();
             $who  = $user?->name ?: ('user#' . Auth::id());
             $line = '[' . $now->format('d/m/Y H:i') . "] {$who} → {$status}: {$obs}";
@@ -567,7 +942,7 @@ class ChamadosNovoController extends Controller
         }
 
         DB::transaction(function () use ($id, $update) {
-            DB::table('manutencao_chamados')->where('id', (int)$id)->update($update);
+            DB::table('manutencao_chamados')->where('id', (int) $id)->update($update);
         });
 
         return response()->json([
@@ -583,22 +958,71 @@ class ChamadosNovoController extends Controller
         $this->guardNumericId($id);
         $this->requireTech();
 
-        DB::statement('CALL sp_chamado_finalizar(?, ?)', [(int)$id, $r->input('obs')]);
-        return response()->json(['ok' => true]);
+        $r->validate([
+            'obs' => 'nullable|string',
+        ]);
+
+        // Busca o chamado
+        $ch = DB::table('manutencao_chamados')
+            ->select('id', 'status', 'tecnico_id', 'data_inicio_execucao', 'observacoes')
+            ->where('id', (int) $id)
+            ->first();
+
+        if (!$ch) {
+            return response()->json(['ok' => false, 'error' => 'Chamado inexistente.'], 404);
+        }
+
+        $now   = now();
+        $tecId = (int) (Auth::id() ?: 0);
+
+        // Monta os campos para finalizar
+        $update = [
+            'status'     => 'finalizado',
+            'updated_at' => $now,
+        ];
+
+        // Se ainda não tinha técnico, assume o atual
+        if (empty($ch->tecnico_id)) {
+            $update['tecnico_id'] = $tecId;
+        }
+
+        // Se nunca teve data de início, seta agora
+        if (empty($ch->data_inicio_execucao)) {
+            $update['data_inicio_execucao'] = $now;
+        }
+
+        // Se veio observação, acrescenta nas observações do chamado
+        if ($obs = trim((string) $r->input('obs', ''))) {
+            $user = Auth::user();
+            $who  = $user?->name ?: ('user#' . Auth::id());
+            $line = '[' . $now->format('d/m/Y H:i') . "] {$who} → finalizado: {$obs}";
+            $update['observacoes'] = trim(($ch->observacoes ?? '') . "\n" . $line);
+        }
+
+        DB::table('manutencao_chamados')
+            ->where('id', (int) $id)
+            ->update($update);
+
+        return response()->json([
+            'ok'                     => true,
+            'status'                 => 'finalizado',
+            'tecnico_id'             => $update['tecnico_id'] ?? $ch->tecnico_id,
+            'data_inicio_execucao'   => $update['data_inicio_execucao'] ?? $ch->data_inicio_execucao,
+        ]);
     }
+
+    /* ------------------------ PRINT OS ------------------------ */
 
     public function print($id, Request $r)
     {
-        // --- sanity ---
         $this->guardNumericId($id);
 
         abort_unless(Schema::hasTable('manutencao_ordens'), 500, 'Tabela manutencao_ordens não existe.');
 
-        // Carrega OS + dados do chamado
         $os = DB::table('manutencao_ordens as mo')
             ->leftJoin('manutencao_chamados as mc', 'mc.id', '=', 'mo.chamado_id')
             ->leftJoin('users as u', 'u.id', '=', 'mc.tecnico_id')
-            ->where('mo.id', (int)$id)
+            ->where('mo.id', (int) $id)
             ->first([
                 'mo.*',
                 'mc.id as chamado_id',
@@ -615,13 +1039,12 @@ class ChamadosNovoController extends Controller
 
         abort_if(!$os, 404, 'OS inexistente.');
 
-        // 1) Materiais planejados
         $itens = DB::table('manutencao_ordem_itens as oi')
             ->leftJoin('produtos as p', 'p.id', '=', 'oi.produto_id')
             ->leftJoin('depositos as d', 'd.id', '=', 'oi.origem_deposito_id')
             ->leftJoin('galpoes as g', 'g.id', '=', 'oi.origem_galpao_id')
             ->leftJoin('locais as l', 'l.id', '=', 'oi.origem_local_id')
-            ->where('oi.ordem_id', (int)$id)
+            ->where('oi.ordem_id', (int) $id)
             ->orderBy('oi.id')
             ->get([
                 'oi.id',
@@ -639,7 +1062,6 @@ class ChamadosNovoController extends Controller
                 DB::raw("COALESCE(l.local, CONCAT('Local #', l.id)) as origem_local_nome"),
             ]);
 
-        // 2) Dados externos
         $base = rtrim('https://www.geckobrasil.com/api/lottosys', '/');
 
         $fetch = function (string $endpoint, array $params = [], string $method = 'GET') use ($base) {
@@ -666,29 +1088,27 @@ class ChamadosNovoController extends Controller
             $os->operador_api_email = data_get($operador, 'email') ?? null;
         }
 
-        // >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-        // Local do OPERADOR (POST api_locais_operador.php + filtro por operador_local_id)
-        // >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-        $pdv = null; // usaremos este nome na view
+        // Local (PDV)
+        $pdv = null;
         if (!empty($os->operador_id) && !empty($os->operador_local_id)) {
             try {
                 $resp = Http::timeout(8)->asJson()
-                    ->post("$base/api_locais_operador.php", ['id_operador' => (int)$os->operador_id]);
+                    ->post("$base/api_locais_operador.php", ['id_operador' => (int) $os->operador_id]);
 
                 $locais = collect($resp->json()['locais'] ?? $resp->json() ?? []);
                 $match = $locais->first(function ($l) use ($os) {
                     $id = $l['id_local'] ?? $l['id'] ?? null;
-                    return (string)$id === (string)$os->operador_local_id;
+                    return (string) $id === (string) $os->operador_local_id;
                 });
 
                 if ($match) {
                     $nome   = $match['nome'] ?? ($match['descricao'] ?? ($match['local'] ?? null));
-                    $tipo   = trim((string)($match['tipo_end'] ?? ''));
-                    $logr   = trim((string)($match['endereco'] ?? ''));
-                    $num    = trim((string)($match['numero'] ?? ''));
-                    $compl  = trim((string)($match['complemento'] ?? ''));
-                    $bairro = trim((string)($match['bairro'] ?? ''));
-                    $cep    = trim((string)($match['cep'] ?? ''));
+                    $tipo   = trim((string) ($match['tipo_end'] ?? ''));
+                    $logr   = trim((string) ($match['endereco'] ?? ''));
+                    $num    = trim((string) ($match['numero'] ?? ''));
+                    $compl  = trim((string) ($match['complemento'] ?? ''));
+                    $bairro = trim((string) ($match['bairro'] ?? ''));
+                    $cep    = trim((string) ($match['cep'] ?? ''));
 
                     $partes = [];
                     if ($tipo || $logr) $partes[] = trim($tipo . ' ' . $logr);
@@ -697,7 +1117,7 @@ class ChamadosNovoController extends Controller
                     if ($bairro)        $partes[] = 'Bairro ' . $bairro;
                     if ($cep)           $partes[] = 'CEP ' . $cep;
 
-                    $pdv = (object)[
+                    $pdv = (object) [
                         'nome'            => $nome,
                         'estabelecimento' => $match['estabelecimento'] ?? null,
                         'responsavel'     => $match['responsavel'] ?? ($match['responsavel_pdv'] ?? null),
@@ -707,14 +1127,13 @@ class ChamadosNovoController extends Controller
                     ];
                 }
             } catch (\Throwable $e) {
-                // silencioso
             }
         }
-        // Se não encontrou pelo bloco acima, tenta fallback antigo (opcional)
+
         if (!$pdv && !empty($os->chamado_local_id)) {
             $tmp = $fetch('api_locais_operador.php', ['id_local' => $os->chamado_local_id], 'GET');
             if (is_array($tmp) && isset($tmp[0])) $tmp = $tmp[0];
-            if ($tmp) $pdv = (object)[
+            if ($tmp) $pdv = (object) [
                 'nome'       => data_get($tmp, 'nome') ?? data_get($tmp, 'descricao') ?? data_get($tmp, 'local'),
                 'endereco'   => data_get($tmp, 'endereco'),
                 'id_local'   => data_get($tmp, 'id_local') ?? data_get($tmp, 'id'),
@@ -723,13 +1142,13 @@ class ChamadosNovoController extends Controller
             ];
         }
 
-        // 3) Equipamentos do chamado (via API por numero)
+        // Equipamentos vinculados
         $equip_list = [];
         $equipamentos = collect();
 
         if (Schema::hasTable('manutencao_chamado_equipamentos')) {
             $numeros = DB::table('manutencao_chamado_equipamentos as mce')
-                ->where('mce.chamado_id', (int)($os->chamado_id ?? 0))
+                ->where('mce.chamado_id', (int) ($os->chamado_id ?? 0))
                 ->pluck('mce.equipamento_id')
                 ->filter()
                 ->unique()
@@ -743,14 +1162,14 @@ class ChamadosNovoController extends Controller
                     if (is_array($resp)) {
                         foreach ($resp as $row) {
                             $numRow = data_get($row, 'numero') ?? data_get($row, 'id') ?? data_get($row, 'id_equipamento');
-                            if ((string)$numRow === (string)$numero) {
+                            if ((string) $numRow === (string) $numero) {
                                 $item = $row;
                                 break;
                             }
                         }
                         if (!$item && isset($resp[0])) $item = $resp[0];
                     } elseif (is_object($resp)) {
-                        $item = (array)$resp;
+                        $item = (array) $resp;
                     }
 
                     if ($item) {
@@ -781,24 +1200,17 @@ class ChamadosNovoController extends Controller
             }
         }
 
-        // 4) Render
         return view('supplychain.ordens.print', [
             'os'            => $os,
             'itens'         => $itens,
-            'pdv'           => $pdv,          // agora vem do POST por operador + filtro pelo operador_local_id
+            'pdv'           => $pdv,
             'equip_list'    => $equip_list,
             'equipamentos'  => $equipamentos,
         ]);
     }
 
+    /* ------------------------ Gerar OS a partir do Chamado ------------------------ */
 
-
-
-    /* ------------------------ **NOVO**: Gerar OS a partir do Chamado ------------------------ */
-
-    /**
-     * POST /{id}/gerar-os
-     */
     public function gerarOS($id, Request $r)
     {
         $this->guardNumericId($id);
@@ -808,12 +1220,12 @@ class ChamadosNovoController extends Controller
             return response()->json(['ok' => false, 'error' => 'Tabela manutencao_ordens não existe.'], 500);
         }
 
-        $ch = DB::table('manutencao_chamados')->where('id', (int)$id)->first();
+        $ch = DB::table('manutencao_chamados')->where('id', (int) $id)->first();
         if (!$ch) return response()->json(['ok' => false, 'error' => 'Chamado inexistente.'], 404);
 
-        $exist = DB::table('manutencao_ordens')->where('chamado_id', (int)$id)->first(['id', 'numero_os']);
+        $exist = DB::table('manutencao_ordens')->where('chamado_id', (int) $id)->first(['id', 'numero_os']);
         if ($exist) {
-            return response()->json(['ok' => true, 'os_id' => (int)$exist->id, 'os_numero' => $exist->numero_os, 'already' => true]);
+            return response()->json(['ok' => true, 'os_id' => (int) $exist->id, 'os_numero' => $exist->numero_os, 'already' => true]);
         }
 
         $r->validate([
@@ -833,7 +1245,7 @@ class ChamadosNovoController extends Controller
         DB::beginTransaction();
         try {
             $osData = [
-                'chamado_id'         => (int)$id,
+                'chamado_id'         => (int) $id,
                 'numero_os'          => null,
                 'executor_id'        => $r->input('executor_id', $ch->tecnico_id ?? null),
                 'executor_nome'      => $r->input('executor_nome', $ch->executor_nome ?? null),
@@ -859,7 +1271,7 @@ class ChamadosNovoController extends Controller
 
             if (Schema::hasTable('manutencao_ordem_itens')) {
                 $itens = DB::table('manutencao_chamado_itens')
-                    ->where('chamado_id', (int)$id)
+                    ->where('chamado_id', (int) $id)
                     ->get([
                         'produto_id',
                         'unidade',
@@ -867,7 +1279,7 @@ class ChamadosNovoController extends Controller
                         'observacao',
                         'origem_deposito_id',
                         'origem_galpao_id',
-                        'origem_local_id'
+                        'origem_local_id',
                     ]);
 
                 if ($itens->count()) {
@@ -893,16 +1305,16 @@ class ChamadosNovoController extends Controller
                 }
             }
 
-            $upd = ['status' => 'convertido', 'updated_at' => $now];
+            $upd = ['updated_at' => $now];
             if (Schema::hasColumn('manutencao_chamados', 'precisa_os')) $upd['precisa_os'] = 1;
-            DB::table('manutencao_chamados')->where('id', (int)$id)->update($upd);
+            DB::table('manutencao_chamados')->where('id', (int) $id)->update($upd);
 
             DB::commit();
             return response()->json([
                 'ok'        => true,
-                'os_id'     => (int)$osId,
+                'os_id'     => (int) $osId,
                 'os_numero' => $numero,
-                'print_url' => route('ordens.print', ['id' => $osId]) // <<< usa sua rota
+                'print_url' => route('supplychain.chamados.ordens.print', ['id' => $osId]),
             ]);
         } catch (\Throwable $e) {
             DB::rollBack();
@@ -912,10 +1324,40 @@ class ChamadosNovoController extends Controller
 
     /* ------------------------ itens / materiais ------------------------ */
 
-    /** Lista itens do chamado (com nome do produto) */
     public function itens($id)
     {
         $this->guardNumericId($id);
+
+        $cols = [
+            'mci.id',
+            'mci.chamado_id',
+            'mci.produto_id',
+            'mci.unidade',
+            'mci.qtd_prevista as qtd',
+            'mci.observacao',
+            'mci.origem_deposito_id',
+            'mci.origem_galpao_id',
+            'mci.origem_local_id',
+            'mci.tipo_lancamento',
+            'mci.autoriza',
+            'mci.lancamento_id',
+            'mci.lancado_em',
+            'mci.lancado_por',
+            'mci.created_at',
+            'mci.updated_at',
+            'p.sku',
+            'p.nome_descricao as produto_nome',
+            DB::raw('COALESCE(um.sigla, um.descricao, mci.unidade) as unidade_label'),
+            'd.nome as deposito_nome',
+            'g.nome as galpao_nome',
+            'l.local as local_nome',
+            'l.rua as local_rua',
+        ];
+
+        // se a coluna id_unico existir, inclui no select
+        if (Schema::hasColumn('manutencao_chamado_itens', 'id_unico')) {
+            $cols[] = 'mci.id_unico';
+        }
 
         $itens = DB::table('manutencao_chamado_itens as mci')
             ->leftJoin('produtos as p', 'p.id', '=', 'mci.produto_id')
@@ -923,129 +1365,156 @@ class ChamadosNovoController extends Controller
             ->leftJoin('depositos as d', 'd.id', '=', 'mci.origem_deposito_id')
             ->leftJoin('galpoes   as g', 'g.id', '=', 'mci.origem_galpao_id')
             ->leftJoin('locais    as l', 'l.id', '=', 'mci.origem_local_id')
-            ->where('mci.chamado_id', (int)$id)
+            ->where('mci.chamado_id', (int) $id)
             ->orderBy('mci.created_at', 'asc')
-            ->get([
-                'mci.id',
-                'mci.chamado_id',
-                'mci.produto_id',
-                'mci.unidade',
-                'mci.qtd_prevista as qtd',
-                'mci.observacao',
-                'mci.origem_deposito_id',
-                'mci.origem_galpao_id',
-                'mci.origem_local_id',
-                'mci.tipo_lancamento',
-                'mci.autoriza',
-                'mci.lancamento_id',
-                'mci.lancado_em',
-                'mci.lancado_por',
-                'mci.created_at',
-                'mci.updated_at',
-                'p.sku',
-                'p.nome_descricao as produto_nome',
-                DB::raw('COALESCE(um.sigla, um.descricao, mci.unidade) as unidade_label'),
-                'd.nome as deposito_nome',
-                'g.nome as galpao_nome',
-                'l.local as local_nome',
-                'l.rua as local_rua',
-            ]);
+            ->get($cols);
 
         return response()->json(['data' => $itens]);
     }
 
-    /**
-     * Disponibilidade do produto (depósito/locais)
-     */
-    public function produtoDisponivel(Request $r)
-    {
-        $produto = null;
 
-        if ($pid = (int)$r->query('produto_id', 0)) {
-            $produto = DB::table('produtos')->where('id', $pid)->first(['id', 'sku', 'nome_descricao']);
-        } elseif ($sku = trim((string)$r->query('sku', ''))) {
-            $produto = DB::table('produtos')->where('sku', $sku)->first(['id', 'sku', 'nome_descricao']);
-        }
+    /**
+     * Disponibilidade do produto (depósito/galpão/locais)
+     * Somente lançamentos autorizados.
+     * Saldo disponível por depósito + galpão = E/TE - S/TS - reservas.
+     */
+
+    public function produtoDisponivel(Request $request)
+    {
+        $produtoId = (int) $request->get('produto_id');
+        $sku       = trim((string) $request->get('sku', ''));
+
+        // --- localizar produto (por ID ou SKU) ---
+        $produto = DB::table('produtos as p')
+            ->when($produtoId, function ($q) use ($produtoId) {
+                $q->where('p.id', $produtoId);
+            })
+            ->when(!$produtoId && $sku !== '', function ($q) use ($sku) {
+                $q->where('p.sku', $sku);
+            })
+            ->first();
 
         if (!$produto) {
-            return response()->json(['ok' => false, 'error' => 'Produto não encontrado.'], 404);
+            return response()->json([
+                'ok'    => false,
+                'error' => 'Produto não encontrado.',
+            ], 404);
         }
 
-        $depositoId    = (int)$r->query('deposito_id', $this->DEFAULT_DEPOSITO);
-        $galpaoId      = (int)$r->query('galpao_id', 1);
-        $localId       = (int)$r->query('local_id', 0);
-        $includeLocais = (bool)$r->boolean('include_locais', false);
+        // --- depósito / galpão (p/ saldo) ---
+        $depositoId = (int) $request->get('deposito_id', $this->DEFAULT_DEPOSITO);
+        $galpaoId   = (int) $request->get('galpao_id',   $this->DEFAULT_GALPAO);
 
-        $saldoDep = $this->saldoProduto((int)$produto->id, $depositoId);
+        // =============== SALDO NORMAL (lancamento_estoque_nv) ===============
+        $mov = DB::table('lancamento_estoque_nv as le')
+            ->selectRaw("
+            SUM(CASE WHEN le.tipo IN ('E','TE') THEN le.qtd ELSE 0 END) as entradas,
+            SUM(CASE WHEN le.tipo IN ('S','TS') THEN le.qtd ELSE 0 END) as saidas
+        ")
+            ->where('le.produto_id',  $produto->id)
+            ->where('le.deposito_id', $depositoId)
+            ->where('le.galpao_id',   $galpaoId)
+            ->where('le.autoriza',    1)
+            ->first();
 
-        $out = [
-            'ok' => true,
-            'produto' => [
-                'id'   => (int)$produto->id,
-                'sku'  => $produto->sku,
-                'nome' => $produto->nome_descricao,
-            ],
-            'deposito_id'      => $depositoId,
-            'galpao_id'        => $galpaoId,
-            'saldo_disponivel' => $saldoDep,
-        ];
+        $entradas        = (float) ($mov->entradas ?? 0);
+        $saidas          = (float) ($mov->saidas   ?? 0);
+        $saldoDisponivel = $entradas - $saidas;
 
-        if ($localId > 0) {
-            $out['local_id']    = $localId;
-            $out['saldo_local'] = $this->saldoProdutoLocal((int)$produto->id, $depositoId, $galpaoId, $localId);
-        }
+        // =============== NOTEIROS (IDs ÚNICOS) ===============
+        $noteiros = collect();
+        $locais   = collect(); // vamos popular só se NÃO tiver noteiro
 
-        if ($includeLocais) {
-            $movs = DB::table('lancamento_estoque_nv as le')
-                ->selectRaw("
-                    le.local_id,
-                    COALESCE(SUM(CASE WHEN le.tipo IN ('E','TE') THEN le.qtd ELSE 0 END),0) AS entradas,
-                    COALESCE(SUM(CASE WHEN le.tipo IN ('S','TS') THEN le.qtd ELSE 0 END),0) AS saidas
-                ")
-                ->where('le.produto_id', (int)$produto->id)
-                ->where('le.deposito_id', $depositoId)
-                ->where('le.galpao_id',   $galpaoId)
-                ->groupBy('le.local_id')
+        if (Schema::hasTable('produto_noteiros')) {
+            $noteirosRaw = DB::table('produto_noteiros as pn')
+                ->leftJoin('locais as l', 'l.id', '=', 'pn.local_id')
+                ->select(
+                    'pn.id',
+                    'pn.id_noteiro',
+                    'pn.deposito_id',
+                    'pn.galpao_id',
+                    'pn.local_id',
+                    'pn.status',
+                    'l.local',
+                    'l.rua'
+                )
+                ->where('pn.produto_id',  $produto->id)
+                ->where('pn.status',      'em_estoque')
+                ->where('pn.deposito_id', $depositoId)
+                ->where('pn.galpao_id',   $galpaoId)
+                ->orderBy('pn.id_noteiro')
                 ->get();
 
-            $reservas = collect();
-            if (Schema::hasTable('reservas_estoque') && Schema::hasColumn('reservas_estoque', 'local_id')) {
-                $reservas = DB::table('reservas_estoque')
-                    ->selectRaw('COALESCE(local_id,0) AS local_id, COALESCE(SUM(qtd_reservada),0) AS q')
-                    ->where('id_produto',  (int)$produto->id)
-                    ->where('id_deposito', $depositoId)
-                    ->groupBy('local_id')
-                    ->get()
-                    ->keyBy(fn($x) => (int)$x->local_id);
-            }
+            $noteiros = $noteirosRaw->map(function ($n) {
+                $localDesc = trim(
+                    ($n->local ?? '') .
+                        ($n->rua ? ' · Rua ' . $n->rua : '')
+                );
 
-            $localIds = $movs->pluck('local_id')->filter()->unique()->values();
-            $nomes = DB::table('locais')
-                ->whereIn('id', $localIds)
-                ->get(['id', 'local', 'rua'])
-                ->keyBy('id');
-
-            $locais = [];
-            foreach ($movs as $m) {
-                $lid   = (int)($m->local_id ?? 0);
-                $ent   = (float)($m->entradas ?? 0);
-                $sai   = (float)($m->saidas   ?? 0);
-                $resv  = (float)($reservas->get($lid)->q ?? 0);
-                $saldo = max(0.0, ($ent - $sai) - $resv);
-
-                $nome = $nomes[$lid]->local ?? "Local #$lid";
-                $rua  = trim((string)($nomes[$lid]->rua ?? ''));
-                $text = $rua ? "$nome — $rua" : $nome;
-
-                $locais[] = ['id' => $lid, 'text' => $text, 'saldo' => $saldo];
-            }
-            usort($locais, fn($a, $b) => strnatcasecmp($a['text'], $b['text']));
-            $out['locais'] = $locais;
+                return [
+                    'id'         => $n->id,                  // ID interno
+                    'id_noteiro' => $n->id_noteiro,          // ID único
+                    'label'      => (string) $n->id_noteiro, // texto principal no combo
+                    'local_nome' => $localDesc,              // linha de apoio (local/rua)
+                    'local_id'   => $n->local_id,
+                ];
+            })->values();
         }
 
-        return response()->json($out);
+        // =============== LOCAIS COM SALDO (só quando NÃO há noteiros) ===============
+        if ($noteiros->isEmpty()) {
+            $locaisRaw = DB::table('lancamento_estoque_nv as le')
+                ->join('locais as l', 'l.id', '=', 'le.local_id')
+                ->selectRaw("
+                l.id,
+                l.local,
+                l.rua,
+                SUM(
+                    CASE
+                        WHEN le.tipo IN ('E','TE') THEN le.qtd
+                        WHEN le.tipo IN ('S','TS') THEN -le.qtd
+                        ELSE 0
+                    END
+                ) as saldo
+            ")
+                ->where('le.produto_id',  $produto->id)
+                ->where('le.deposito_id', $depositoId)
+                ->where('le.galpao_id',   $galpaoId)
+                ->where('le.autoriza',    1)
+                ->whereNotNull('le.local_id')
+                ->groupBy('l.id', 'l.local', 'l.rua')
+                ->havingRaw('saldo <> 0')
+                ->orderBy('l.local')
+                ->get();
+
+            $locais = $locaisRaw->map(function ($r) {
+                $label = trim(
+                    $r->local .
+                        ($r->rua ? ' · Rua ' . $r->rua : '')
+                );
+
+                return [
+                    'id'    => $r->id,
+                    'text'  => $label,
+                    'saldo' => (float) $r->saldo,
+                ];
+            })->values();
+        }
+
+        return response()->json([
+            'ok'               => true,
+            'produto_id'       => $produto->id,
+            'sku'              => $produto->sku,
+            'saldo_disponivel' => $saldoDisponivel,
+            'noteiros'         => $noteiros,          // se tiver, front entra no modo ID único
+            'locais'           => $locais,            // se não tiver noteiro, front usa os locais
+        ]);
     }
 
+
+
+
+    /** Adiciona item/material e valida saldo por LOCAL para Saída */
     /** Adiciona item/material e valida saldo por LOCAL para Saída */
     public function addItem($id, Request $r)
     {
@@ -1053,32 +1522,37 @@ class ChamadosNovoController extends Controller
         $this->requireTech();
 
         $r->validate([
-            'tipo'            => 'nullable|in:E,S',
-            'tipo_lancamento' => 'nullable|in:E,S',
-            'produto_id'      => 'nullable|integer',
-            'sku'             => 'nullable|string',
-            'unidade'         => 'nullable|string|max:10',
-            'autoriza'        => 'nullable|boolean',
-            'observacao'      => 'nullable|string|max:255',
-            'deposito_id'     => 'nullable|integer',
-            'galpao_id'       => 'nullable|integer',
-            'local_id'        => 'nullable|integer',
-            'quantidade'      => 'nullable|numeric|min:0.0001',
-            'locais'          => 'nullable|array',
-            'locais.*.local_id' => 'required_with:locais|integer|min:1',
-            'locais.*.qtd'      => 'required_with:locais|numeric|min:0.0001',
+            'tipo'               => 'nullable|in:E,S',
+            'tipo_lancamento'    => 'nullable|in:E,S',
+            'produto_id'         => 'nullable|integer',
+            'sku'                => 'nullable|string',
+            'unidade'            => 'nullable|string|max:10',
+            'autoriza'           => 'nullable|boolean',
+            'observacao'         => 'nullable|string|max:255',
+            'deposito_id'        => 'nullable|integer',
+            'galpao_id'          => 'nullable|integer',
+            'local_id'           => 'nullable|integer',
+            'quantidade'         => 'nullable|numeric|min:0.0001',
+            'locais'             => 'nullable|array',
+            'locais.*.local_id'  => 'required_with:locais|integer|min:1',
+            'locais.*.qtd'       => 'required_with:locais|numeric|min:0.0001',
+            // IDs únicos (opcional)
+            'noteiros'           => 'nullable|array',
+            'noteiros.*'         => 'nullable|string',
         ]);
 
         $chamado = DB::table('manutencao_chamados')
             ->select('id', 'deposito_id', 'galpao_id', 'local_id', 'status')
-            ->where('id', (int)$id)->first();
-        if (!$chamado) return response()->json(['ok' => false, 'error' => 'Chamado inexistente.'], 404);
+            ->where('id', (int) $id)->first();
+        if (!$chamado) {
+            return response()->json(['ok' => false, 'error' => 'Chamado inexistente.'], 404);
+        }
 
         $produto = DB::table('produtos as p')
             ->leftJoin('unidade_medidas as um', 'um.id', '=', 'p.id_unidade')
             ->when(
                 $r->filled('produto_id'),
-                fn($q) => $q->where('p.id', (int)$r->input('produto_id')),
+                fn($q) => $q->where('p.id', (int) $r->input('produto_id')),
                 fn($q) => $r->filled('sku') ? $q->where('p.sku', $r->input('sku')) : $q->whereRaw('1=0')
             )
             ->select([
@@ -1087,73 +1561,184 @@ class ChamadosNovoController extends Controller
                 'p.nome_descricao',
                 'p.id_unidade',
                 DB::raw('um.sigla as um_sigla'),
-                DB::raw('um.descricao as um_desc')
+                DB::raw('um.descricao as um_desc'),
             ])
             ->first();
-        if (!$produto) return response()->json(['ok' => false, 'error' => 'Informe um produto válido (ID ou SKU).'], 422);
 
-        $produtoId = (int)$produto->id;
-        $unidade   = trim((string)$r->input('unidade', ''));
-        if ($unidade === '') $unidade = (string)($produto->um_sigla ?: $produto->um_desc ?: 'UN');
+        if (!$produto) {
+            return response()->json(['ok' => false, 'error' => 'Informe um produto válido (ID ou SKU).'], 422);
+        }
+
+        $produtoId = (int) $produto->id;
+        $unidade   = trim((string) $r->input('unidade', ''));
+        if ($unidade === '') {
+            $unidade = (string) ($produto->um_sigla ?: $produto->um_desc ?: 'UN');
+        }
         $unidade   = mb_substr($unidade, 0, 10);
 
         $tipo = strtoupper($r->input('tipo', $r->input('tipo_lancamento', 'S')));
         if (!in_array($tipo, ['E', 'S'], true)) $tipo = 'S';
 
-        $autoriza   = $r->boolean('autoriza', true) ? 1 : 0;
-        $depositoId = (int)($r->input('deposito_id') ?? $chamado->deposito_id ?? $this->DEFAULT_DEPOSITO);
-        $galpaoId   = (int)($r->input('galpao_id')   ?? $chamado->galpao_id   ?? 1);
-        $observacao = trim((string)$r->input('observacao', ''));
+        $autoriza        = $r->boolean('autoriza', true) ? 1 : 0;
+        $observacaoBase  = trim((string) $r->input('observacao', ''));
 
-        $lotes = [];
-        if (is_array($r->input('locais'))) {
-            foreach ($r->input('locais') as $L) {
-                $lid = (int)($L['local_id'] ?? 0);
-                $qtd = (float)($L['qtd'] ?? 0);
-                if ($lid > 0 && $qtd > 0) $lotes[] = ['local_id' => $lid, 'qtd' => $qtd];
-            }
+        // IDs únicos selecionados (noteiros[])
+        $noteiros  = (array) $r->input('noteiros', []);
+        $noteiros  = array_values(array_filter(array_map('strval', $noteiros)));
+        $temIdUnico = !empty($noteiros);
+
+        /**
+         * IMPORTANTE:
+         *  - Caso NÃO tenha IDs únicos → usa depósito/galpão padrão (Matéria-Prima).
+         *  - Caso TENHA IDs únicos   → força depósito 1 / galpão 1 (estoque de IDs únicos).
+         */
+        if ($temIdUnico) {
+            $depositoId = 1;
+            $galpaoId   = 1;
         } else {
-            $lid = (int)($r->input('local_id') ?? $chamado->local_id ?? 0);
-            $qtd = (float)$r->input('quantidade', 0);
-            if ($lid > 0 && $qtd > 0) $lotes[] = ['local_id' => $lid, 'qtd' => $qtd];
+            $depositoId = $this->DEFAULT_DEPOSITO;
+            $galpaoId   = $this->DEFAULT_GALPAO;
         }
 
+        // --- Montagem dos lotes (local + qtd [+ id_unico]) ---
+        $lotes = [];
+
+        // 1) Se vieram "locais" no payload, usa normalmente (modo NÃO-id-único)
+        if (is_array($r->input('locais')) && !$temIdUnico) {
+            foreach ($r->input('locais') as $L) {
+                $lid = (int) ($L['local_id'] ?? 0);
+                $qtd = (float) ($L['qtd'] ?? 0);
+                if ($lid > 0 && $qtd > 0) {
+                    $lotes[] = ['local_id' => $lid, 'qtd' => $qtd];
+                }
+            }
+        } elseif (!$temIdUnico) {
+            // 2) Fallback simples (sem ID único): local_id + quantidade
+            $lid = (int) ($r->input('local_id') ?? $chamado->local_id ?? 0);
+            $qtd = (float) $r->input('quantidade', 0);
+            if ($lid > 0 && $qtd > 0) {
+                $lotes[] = ['local_id' => $lid, 'qtd' => $qtd];
+            }
+        }
+
+        /**
+         * 3) CASO ESPECIAL: IDs ÚNICOS
+         *    -> Buscar produto_noteiros por ID único, 1 unidade por registro,
+         *       respeitando depósito/galpão 1/1.
+         *    -> Montar UM LOTE POR ID, para gravar uma linha por id_unico.
+         */
+        if ($temIdUnico) {
+            if (!Schema::hasTable('produto_noteiros')) {
+                return response()->json([
+                    'ok'    => false,
+                    'error' => 'Tabela produto_noteiros não encontrada para IDs únicos.',
+                ], 500);
+            }
+
+            // Descobre qual coluna é o "código" do ID único
+            $codigoCol = 'id';
+            if (Schema::hasColumn('produto_noteiros', 'id_noteiro')) {
+                $codigoCol = 'id_noteiro';
+            } elseif (Schema::hasColumn('produto_noteiros', 'noteiro_id')) {
+                $codigoCol = 'noteiro_id';
+            }
+
+            if (!Schema::hasColumn('produto_noteiros', 'local_id')) {
+                return response()->json([
+                    'ok'    => false,
+                    'error' => 'IDs únicos não possuem local vinculado (coluna local_id ausente em produto_noteiros).',
+                ], 500);
+            }
+
+            $rowsPn = DB::table('produto_noteiros')
+                ->select('local_id', DB::raw($codigoCol . ' as codigo'))
+                ->where('produto_id', $produtoId)
+                ->whereIn($codigoCol, $noteiros)
+                ->where('status', 'em_estoque')
+                ->where('deposito_id', $depositoId)
+                ->where('galpao_id',   $galpaoId)
+                ->get();
+
+            foreach ($rowsPn as $pn) {
+                $lid    = (int) ($pn->local_id ?? 0);
+                $codigo = (string) ($pn->codigo ?? '');
+                if ($lid > 0 && $codigo !== '') {
+                    // 1 unidade por ID único
+                    $lotes[] = [
+                        'local_id' => $lid,
+                        'qtd'      => 1.0,
+                        'id_unico' => $codigo,
+                    ];
+                }
+            }
+        }
+
+        // Se não tiver lotes, erro
         if (empty($lotes)) {
-            return response()->json(['ok' => false, 'error' => 'Selecione ao menos um local com quantidade.'], 422);
+            return response()->json([
+                'ok'    => false,
+                'error' => 'Selecione ao menos um local com quantidade ou IDs únicos válidos.',
+            ], 422);
         }
 
+        // Se tiver IDs únicos, garante que a soma das quantidades corresponde ao nº de IDs
+        if ($temIdUnico) {
+            $totalQtd = 0.0;
+            foreach ($lotes as $L) {
+                $totalQtd += (float) $L['qtd'];
+            }
+            if ($totalQtd != count($noteiros)) {
+                return response()->json([
+                    'ok'    => false,
+                    'error' => "Quantidade total informada ({$totalQtd}) é diferente da quantidade de IDs únicos selecionados (" . count($noteiros) . ").",
+                ], 422);
+            }
+        }
+
+        // Validação de saldo por LOCAL para Saída
         if ($tipo === 'S') {
             foreach ($lotes as $L) {
-                $dispLocal = $this->saldoProdutoLocal($produtoId, $depositoId, $galpaoId, (int)$L['local_id']);
-                if ((float)$L['qtd'] > (float)$dispLocal) {
+                $dispLocal = $this->saldoProdutoLocal($produtoId, $depositoId, $galpaoId, (int) $L['local_id']);
+                if ((float) $L['qtd'] > (float) $dispLocal) {
                     return response()->json([
-                        'ok' => false,
-                        'error' => "Qtd solicitada ({$L['qtd']}) excede saldo do local {$L['local_id']} (disp: {$dispLocal})."
+                        'ok'    => false,
+                        'error' => "Qtd solicitada ({$L['qtd']}) excede saldo do local {$L['local_id']} (disp: {$dispLocal}).",
                     ], 422);
                 }
             }
         }
 
+        // Insert
         $inserted = [];
         DB::beginTransaction();
         try {
             foreach ($lotes as $L) {
+                $idUnico = $L['id_unico'] ?? null;
+
+                // Observação por linha
+                $obs = $observacaoBase;
+                if ($idUnico) {
+                    $tag = 'ID único: ' . $idUnico;
+                    $obs = $obs !== '' ? $obs . ' | ' . $tag : $tag;
+                }
+
                 $itemId = DB::table('manutencao_chamado_itens')->insertGetId([
-                    'chamado_id'         => (int)$chamado->id,
+                    'chamado_id'         => (int) $chamado->id,
                     'produto_id'         => $produtoId,
                     'unidade'            => $unidade,
                     'qtd_prevista'       => $L['qtd'],
-                    'observacao'         => $observacao,
+                    'observacao'         => $obs,
                     'origem_deposito_id' => $depositoId,
                     'origem_galpao_id'   => $galpaoId ?: null,
-                    'origem_local_id'    => (int)$L['local_id'] ?: null,
+                    'origem_local_id'    => (int) $L['local_id'] ?: null,
                     'tipo_lancamento'    => $tipo,
                     'autoriza'           => $autoriza,
+                    'id_unico'           => $idUnico,     // <<< NOVO
                     'created_at'         => now(),
                     'updated_at'         => now(),
                 ]);
 
-                $inserted[] = (int)$itemId;
+                $inserted[] = (int) $itemId;
             }
 
             $rows = DB::table('manutencao_chamado_itens as mci')
@@ -1181,6 +1766,7 @@ class ChamadosNovoController extends Controller
                     'mci.lancado_por',
                     'mci.created_at',
                     'mci.updated_at',
+                    'mci.id_unico',                         // <<< garantir que venha pro front
                     'p.sku',
                     'p.nome_descricao as produto_nome',
                     DB::raw('COALESCE(um.sigla, um.descricao, mci.unidade) as unidade_label'),
@@ -1197,6 +1783,10 @@ class ChamadosNovoController extends Controller
             return response()->json(['ok' => false, 'error' => 'Falha ao inserir itens: ' . $e->getMessage()], 500);
         }
     }
+
+
+
+
 
     /* ------------------------ anexos ------------------------ */
 
@@ -1225,7 +1815,7 @@ class ChamadosNovoController extends Controller
         $rel  = ltrim(str_replace('public/', 'storage/', $path), '/');
 
         DB::table('manutencao_chamados_anexos')->insert([
-            'chamado_id' => (int)$id,
+            'chamado_id' => (int) $id,
             'arquivo'    => $rel,
             'tipo'       => $r->input('tipo', 'outro'),
             'descricao'  => $r->input('descricao'),
@@ -1286,33 +1876,56 @@ class ChamadosNovoController extends Controller
     {
         $idLocal = trim((string) $r->query('id_local', ''));
         $q       = trim((string) $r->query('q', ''));
-        $limit   = min(max((int)$r->query('limit', 50), 1), 200);
+        $numero  = trim((string) $r->query('numero', ''));
+        $limit   = min(max((int) $r->query('limit', 50), 1), 200);
 
         try {
+            $params = [];
+            if ($idLocal !== '') {
+                $params['id_local'] = $idLocal;
+            }
+
             $resp = Http::timeout(10)
-                ->get(
-                    'https://www.geckobrasil.com/api/lottosys/api_vw_maquinas.php',
-                    $idLocal !== '' ? ['id_local' => $idLocal] : []
-                )
+                ->get('https://www.geckobrasil.com/api/lottosys/api_vw_maquinas.php', $params)
                 ->json();
 
-            $arr = is_array($resp) ? (array_key_exists('maquinas', $resp) ? $resp['maquinas'] : $resp) : [];
+            $arr = is_array($resp)
+                ? (array_key_exists('maquinas', $resp) ? $resp['maquinas'] : $resp)
+                : [];
 
             if ($idLocal !== '') {
                 $arr = array_values(array_filter($arr, function ($m) use ($idLocal) {
-                    $lid = (string)($m['id_local'] ?? $m['local_id'] ?? $m['idLocal'] ?? '');
+                    $lid = (string) ($m['id_local'] ?? $m['local_id'] ?? $m['idLocal'] ?? '');
                     return $lid === '' ? true : ($lid === $idLocal);
                 }));
             }
 
             $out = [];
             foreach ($arr as $m) {
-                $id = (string) ($m['id'] ?? $m['numero'] ?? '');
-                if (!$id) continue;
-                $nm = trim((string) ($m['nome'] ?? $m['descricao'] ?? ''));
-                $txt = $nm ? "$id — $nm" : $id;
-                if ($q !== '' && stripos($txt, $q) === false) continue;
-                $out[] = ['id' => $id, 'text' => $txt];
+                $idNumero = (string) ($m['numero'] ?? $m['id'] ?? $m['id_maquina'] ?? '');
+                if (!$idNumero) continue;
+
+                if ($numero !== '' && $idNumero !== $numero) {
+                    continue;
+                }
+
+                $nm  = trim((string) ($m['nome'] ?? $m['descricao'] ?? $m['jogo'] ?? ''));
+                $txt = $nm ? ($idNumero . ' — ' . $nm) : $idNumero;
+
+                if ($q !== '' && stripos($txt, $q) === false) {
+                    continue;
+                }
+
+                $out[] = [
+                    'id'   => $idNumero,
+                    'text' => $txt,
+                    'extra' => [
+                        'id_local'      => $m['id_local']   ?? $m['local_id'] ?? null,
+                        'operador_id'   => $m['id_login']   ?? null,
+                        'operador_nome' => $m['operador']   ?? null,
+                    ],
+                ];
+
                 if (count($out) >= $limit) break;
             }
 
@@ -1335,7 +1948,7 @@ class ChamadosNovoController extends Controller
                 if (is_array($resp)) {
                     if (!empty($resp['locais']) && is_array($resp['locais'])) $locais = $resp['locais'];
                     else foreach ($resp as $maybeOp) {
-                        $oid = (string)($maybeOp['id'] ?? $maybeOp['operador_id'] ?? '');
+                        $oid = (string) ($maybeOp['id'] ?? $maybeOp['operador_id'] ?? '');
                         if ($oid === $opId && !empty($maybeOp['locais']) && is_array($maybeOp['locais'])) {
                             $locais = $maybeOp['locais'];
                             break;
@@ -1383,8 +1996,8 @@ class ChamadosNovoController extends Controller
             $res = [];
 
             foreach ($ops as $op) {
-                $id = (string)($op['id'] ?? '');
-                $nm = trim((string)($op['nome'] ?? ''));
+                $id = (string) ($op['id'] ?? '');
+                $nm = trim((string) ($op['nome'] ?? ''));
                 if (!$id) continue;
                 if ($q && $nm && !str_contains(mb_strtolower($nm), $q)) continue;
                 $res[] = ['id' => $id, 'text' => $nm];
@@ -1395,7 +2008,7 @@ class ChamadosNovoController extends Controller
         }
     }
 
-    /* ------------------------ APOIO às rotas de galpão/local ------------------------ */
+    /* ------------------------ galpão / local ------------------------ */
 
     public function galpoesByDeposito(int $deposito_id)
     {
@@ -1409,20 +2022,26 @@ class ChamadosNovoController extends Controller
         return response()->json(['results' => $rows->map(fn($l) => ['id' => $l->id, 'text' => $l->local])->values()]);
     }
 
+    /* ------------------------ lançar estoque ------------------------ */
+
     public function lancarEstoque($chamadoId, Request $r)
     {
         $this->guardNumericId($chamadoId);
         $this->requireTech();
 
-        $idsSelecionados = array_filter(array_map('intval', (array)$r->input('item_ids', [])));
+        $idsSelecionados = array_filter(array_map('intval', (array) $r->input('item_ids', [])));
 
-        $q = DB::table('manutencao_chamado_itens')->where('chamado_id', (int)$chamadoId)
+        $q = DB::table('manutencao_chamado_itens')
+            ->where('chamado_id', (int) $chamadoId)
             ->whereNull('lancamento_id')
             ->where('autoriza', 1);
 
-        if (!empty($idsSelecionados)) $q->whereIn('id', $idsSelecionados);
+        if (!empty($idsSelecionados)) {
+            $q->whereIn('id', $idsSelecionados);
+        }
 
-        $itens = $q->get([
+        // ====== SELECT das colunas (incluindo id_unico se existir) ======
+        $cols = [
             'id',
             'produto_id',
             'qtd_prevista',
@@ -1431,58 +2050,121 @@ class ChamadosNovoController extends Controller
             'origem_deposito_id',
             'origem_galpao_id',
             'origem_local_id',
-        ]);
+            'observacao',
+        ];
 
-        if ($itens->isEmpty()) {
-            return response()->json(['ok' => false, 'error' => 'Nenhum item pendente/autorizado para lançar.'], 422);
+        if (Schema::hasColumn('manutencao_chamado_itens', 'id_unico')) {
+            $cols[] = 'id_unico';
         }
 
-        $now = now();
+        $itens = $q->get($cols);
+
+        if ($itens->isEmpty()) {
+            return response()->json([
+                'ok'    => false,
+                'error' => 'Nenhum item pendente/autorizado para lançar.',
+            ], 422);
+        }
+
+        $now    = now();
         $resumo = ['ok' => true, 'lançados' => [], 'erros' => []];
 
         DB::beginTransaction();
         try {
             foreach ($itens as $it) {
                 if (!$it->produto_id) {
-                    $resumo['erros'][] = ['item_id' => $it->id, 'motivo' => 'produto_id nulo'];
+                    $resumo['erros'][] = [
+                        'item_id' => $it->id,
+                        'motivo'  => 'produto_id nulo',
+                    ];
                     continue;
                 }
 
-                $dep = (int)($it->origem_deposito_id ?: 0);
-                $gal = $it->origem_galpao_id ?: 1;
+                // Fallback para depósito/galpão padrão caso não venha preenchido
+                $dep = (int) ($it->origem_deposito_id ?: $this->DEFAULT_DEPOSITO);
+                $gal = (int) ($it->origem_galpao_id   ?: $this->DEFAULT_GALPAO);
                 $loc = $it->origem_local_id ?: null;
 
+                // ====== Extrair IDs únicos ======
+                $noteiroCods = [];
+
+                // 1) Preferencial: coluna id_unico (1 por linha)
+                if (property_exists($it, 'id_unico') && !empty($it->id_unico)) {
+                    $noteiroCods[] = (string) $it->id_unico;
+                }
+
+                // 2) Fallback: parse da observação (itens antigos)
+                if (empty($noteiroCods) && !empty($it->observacao)) {
+                    $obsText = (string) $it->observacao;
+
+                    // Aceita várias variantes de marcador
+                    $markers = ['ID único:', 'IDs únicos:', 'Ids únicos:'];
+                    foreach ($markers as $marker) {
+                        $pos = mb_stripos($obsText, $marker);
+                        if ($pos !== false) {
+                            $idsStr = trim(mb_substr($obsText, $pos + mb_strlen($marker)));
+                            // pega só até a primeira quebra de linha, se existir
+                            $idsStr = preg_split('/\r\n|\r|\n/', $idsStr)[0] ?? $idsStr;
+                            $parts  = preg_split('/[;,]+/', $idsStr);
+                            foreach ($parts as $p) {
+                                $p = trim($p);
+                                if ($p !== '') {
+                                    $noteiroCods[] = $p;
+                                }
+                            }
+                            break;
+                        }
+                    }
+                }
+
+                // ====== Validação de saldo para Saída ======
                 if ($it->tipo_lancamento === 'S') {
                     $disp = $loc
-                        ? $this->saldoProdutoLocal($it->produto_id, $dep, (int)$gal, (int)$loc)
+                        ? $this->saldoProdutoLocal($it->produto_id, $dep, (int) $gal, (int) $loc)
                         : $this->saldoProduto($it->produto_id, $dep);
 
-                    if ((float)$it->qtd_prevista > (float)$disp) {
-                        $resumo['erros'][] = ['item_id' => $it->id, 'motivo' => "sem saldo (disp: $disp)"];
+                    if ((float) $it->qtd_prevista > (float) $disp) {
+                        $resumo['erros'][] = [
+                            'item_id' => $it->id,
+                            'motivo'  => "sem saldo (disp: $disp)",
+                        ];
                         continue;
                     }
                 }
 
-                $lancId = DB::table('lancamento_estoque_nv')->insertGetId([
-                    'produto_id'  => $it->produto_id,
-                    'deposito_id' => $dep,
-                    'galpao_id'   => $gal,
-                    'local_id'    => $loc,
-                    'tipo'        => $it->tipo_lancamento,
-                    'ordem_id'    => null,
-                    'qtd'         => $it->qtd_prevista,
-                    'valor_unit'  => null,
-                    'valor_total' => null,
-                    'data_movimento' => now()->toDateString(),
-                    'obc_lanc'    => 'Lançado via Chamado ID ' . $chamadoId . ' / Item ' . $it->id,
-                    'created_at'  => $now,
-                    'updated_at'  => $now,
-                    'autoriza'    => 1,
-                    'autoriza_por' => Auth::id(),
-                    'autoriza_em' => $now,
-                    'autoriza_obs' => 'Chamado manutenção',
-                ]);
+                // ====== Monta payload de insert no lancamento_estoque_nv ======
+                $insertData = [
+                    'produto_id'     => $it->produto_id,
+                    'deposito_id'    => $dep,
+                    'galpao_id'      => $gal,
+                    'local_id'       => $loc,
+                    'tipo'           => $it->tipo_lancamento,
+                    'ordem_id'       => null,
+                    'qtd'            => $it->qtd_prevista,
+                    'valor_unit'     => null,
+                    'valor_total'    => null,
+                    'data_movimento' => $now->toDateString(),
+                    'obc_lanc'       => 'Lançado via Chamado ID ' . $chamadoId . ' / Item ' . $it->id,
+                    'created_at'     => $now,
+                    'updated_at'     => $now,
+                    'autoriza'       => 1,
+                    'autoriza_por'   => Auth::id(),
+                    'autoriza_em'    => $now,
+                    'autoriza_obs'   => 'Chamado manutenção',
+                ];
 
+                // Se houver coluna noteiro_id no lancamento_estoque_nv → grava o ID único
+                if (
+                    !empty($noteiroCods)
+                    && Schema::hasColumn('lancamento_estoque_nv', 'noteiro_id')
+                ) {
+                    // Como o addItem já gera 1 id_unico por linha, pegamos o primeiro
+                    $insertData['noteiro_id'] = $noteiroCods[0];
+                }
+
+                $lancId = DB::table('lancamento_estoque_nv')->insertGetId($insertData);
+
+                // Atualiza item do chamado com referência ao lançamento
                 DB::table('manutencao_chamado_itens')
                     ->where('id', $it->id)
                     ->update([
@@ -1492,21 +2174,61 @@ class ChamadosNovoController extends Controller
                         'updated_at'    => $now,
                     ]);
 
-                $resumo['lançados'][] = ['item_id' => $it->id, 'lancamento_id' => $lancId];
+                // ====== Se for SAÍDA com IDs únicos → marcar produto_noteiros ======
+                if (
+                    !empty($noteiroCods)
+                    && $it->tipo_lancamento === 'S'
+                    && Schema::hasTable('produto_noteiros')
+                    && Schema::hasColumn('produto_noteiros', 'status')
+                ) {
+                    // Descobre qual coluna é o código do noteiro
+                    $codigoCol = null;
+                    if (Schema::hasColumn('produto_noteiros', 'id_noteiro')) {
+                        $codigoCol = 'id_noteiro';
+                    } elseif (Schema::hasColumn('produto_noteiros', 'noteiro_id')) {
+                        $codigoCol = 'noteiro_id';
+                    } elseif (Schema::hasColumn('produto_noteiros', 'id')) {
+                        $codigoCol = 'id';
+                    }
+
+                    if ($codigoCol) {
+                        DB::table('produto_noteiros')
+                            ->where('produto_id', $it->produto_id)
+                            ->whereIn($codigoCol, $noteiroCods)
+                            ->update([
+                                'status'     => 'baixado',
+                                'updated_at' => $now,
+                            ]);
+                    }
+                }
+
+                $resumo['lançados'][] = [
+                    'item_id'       => $it->id,
+                    'lancamento_id' => $lancId,
+                ];
             }
 
             if (empty($resumo['lançados'])) {
                 DB::rollBack();
-                return response()->json(['ok' => false, 'error' => 'Nenhum item pôde ser lançado.', 'detalhes' => $resumo['erros']], 422);
+                return response()->json([
+                    'ok'       => false,
+                    'error'    => 'Nenhum item pôde ser lançado.',
+                    'detalhes' => $resumo['erros'],
+                ], 422);
             }
 
             DB::commit();
             return response()->json($resumo);
         } catch (\Throwable $e) {
             DB::rollBack();
-            return response()->json(['ok' => false, 'error' => 'Falha ao lançar no estoque: ' . $e->getMessage()], 500);
+            return response()->json([
+                'ok'    => false,
+                'error' => 'Falha ao lançar no estoque: ' . $e->getMessage(),
+            ], 500);
         }
     }
+
+
 
     public function removerItem($chamadoId, $itemId)
     {
@@ -1515,8 +2237,8 @@ class ChamadosNovoController extends Controller
         $this->requireTech();
 
         $item = DB::table('manutencao_chamado_itens')
-            ->where('id', (int)$itemId)
-            ->where('chamado_id', (int)$chamadoId)
+            ->where('id', (int) $itemId)
+            ->where('chamado_id', (int) $chamadoId)
             ->first();
 
         if (!$item) return response()->json(['ok' => false, 'error' => 'Item não encontrado.'], 404);
@@ -1524,7 +2246,26 @@ class ChamadosNovoController extends Controller
             return response()->json(['ok' => false, 'error' => 'Item já lançado no estoque; não pode remover.'], 422);
         }
 
-        DB::table('manutencao_chamado_itens')->where('id', (int)$itemId)->delete();
+        DB::table('manutencao_chamado_itens')->where('id', (int) $itemId)->delete();
+
+        return response()->json(['ok' => true]);
+    }
+
+    public function marcarComentariosLidos($id)
+    {
+        $uid    = Auth::id();
+        $isTech = in_array($uid, config('sc.tecnicos', []), true);
+
+        DB::table('manutencao_chamados_comentarios')
+            ->where('chamado_id', $id)
+            ->where('user_id', '!=', $uid)
+            ->when($isTech, function ($q) {
+                $q->whereNull('lido_por_tecnico_em')
+                    ->update(['lido_por_tecnico_em' => now()]);
+            }, function ($q) {
+                $q->whereNull('lido_por_solicitante_em')
+                    ->update(['lido_por_solicitante_em' => now()]);
+            });
 
         return response()->json(['ok' => true]);
     }

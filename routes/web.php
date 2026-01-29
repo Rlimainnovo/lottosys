@@ -8,15 +8,20 @@ use Illuminate\Support\Facades\Auth;
 
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\MovSelectsController;
-use App\Http\Controllers\supplyChain\ChamadosNovoController;
+use App\Http\Controllers\Estoque\EstoqueController;
 use App\Http\Controllers\vendas\NuvemFiscalController;
+use App\Http\Controllers\Comercial\ComercialController;
 use App\Http\Controllers\supplyChain\SupplychainController;
+use App\Http\Controllers\supplyChain\ChamadosNovoController;
 use App\Http\Controllers\Supplychain\FornecedoresController;
 use App\Http\Controllers\SupplyChain\PedidoCompraController;
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
+use App\Http\Controllers\Supplychain\EstoqueUniqueController;
 use App\Http\Controllers\Supplychain\PedidoSaidaQBController;
 use App\Http\Controllers\Supplychain\TransferenciasController;
+use App\Http\Controllers\Comercial\ComercialDashboardController;
 use App\Http\Controllers\SupplyChain\EntradaMercadoriaController;
+use App\Http\Controllers\Supplychain\RelatoriosEstoqueController;
 use App\Http\Controllers\SupplyChain\AgrupamentoProdutosController;
 use App\Http\Controllers\Supplychain\LocaisArmazenamentoController;
 use App\Http\Controllers\SupplychainNovo\SupplyChainNovoController;
@@ -132,6 +137,64 @@ Route::get('/ajax/produtos/select2', function (Request $r) {
     ]);
 })->name('produtos.select2');
 
+// ROTA GLOBAL (deixa como está)
+// Route::get('/ajax/produtos/select2', ...)->name('produtos.select2');
+
+// ROTA ESPECÍFICA PARA ENTRADA (SEM NOTEIRO)
+Route::get('/ajax/produtos/select2-sem-noteiro', function (Illuminate\Http\Request $r) {
+    //dd('teste');
+    $term    = trim((string) $r->get('q', ''));
+    $page    = max((int) $r->get('page', 1), 1);
+    $perPage = 30;
+
+    $base = DB::table('produtos as p')
+        ->where('p.id_status', 1)
+        ->where(function ($w) {
+            // aqui bloqueia os produtos com controle de noteiro
+            $w->whereNull('p.controle_noteiro')
+                ->orWhere('p.controle_noteiro', 0);
+        });
+
+    if ($term !== '') {
+        $like = "%{$term}%";
+        $base->where(function ($q) use ($like) {
+            $q->where('p.sku', 'like', $like)
+                ->orWhere('p.nome_descricao', 'like', $like)
+                ->orWhere('p.apelido', 'like', $like);
+        });
+    }
+
+    $total = $base->count();
+
+    $rows = $base
+        ->orderBy('p.sku')
+        ->forPage($page, $perPage)
+        ->get([
+            'p.id',
+            'p.sku',
+            'p.nome_descricao',
+            'p.apelido',
+        ]);
+
+    $results = $rows->map(function ($p) {
+        $nome = $p->apelido ?: $p->nome_descricao;
+        return [
+            'id'     => $p->id,
+            'text'   => trim($p->sku . ' - ' . $nome),
+            'codigo' => $p->sku,
+            'nome'   => $nome,
+        ];
+    });
+
+    return response()->json([
+        'results'    => $results,
+        'pagination' => [
+            'more' => ($page * $perPage) < $total,
+        ],
+    ]);
+})->name('produtos.select2.semNoteiro');
+
+
 
 Route::get('/ajax/produtos/saldo', function (Request $r) {
     $produtoId = (int) $r->get('produto_id');
@@ -219,6 +282,8 @@ Route::get('/ajax/produtos/saldo', function (Request $r) {
 */
 Route::middleware('auth')->group(function () {
 
+
+
     Route::prefix('sc/mov/selects')->name('sc.mov.selects.')->group(function () {
         Route::get('/depositos',                [MovSelectsController::class, 'depositos'])->name('depositos');
         Route::get('/galpoes/{id}',             [MovSelectsController::class, 'galpoesPorDeposito'])->whereNumber('id')->name('galpoes_por_deposito');
@@ -284,6 +349,319 @@ Route::middleware('auth')->group(function () {
         Route::view('support-ticket', 'support_ticket')->name('support_ticket');
     });
 
+    Route::prefix('comercial')->name('comercial.')->group(function () {
+
+        // Tela principal (menu Comercial)
+        Route::get('/', [ComercialController::class, 'menu'])
+            ->name('menu');
+
+        // Dashboard
+        Route::get('/dashboard', [ComercialController::class, 'dashboard'])
+            ->name('dashboard');
+
+        // Pedidos
+        Route::get('/pedidos', [ComercialController::class, 'pedidosIndex'])
+            ->name('pedidos.index');
+
+        // Orçamentos
+        Route::get('/orcamentos', [ComercialController::class, 'orcamentosIndex'])
+            ->name('orcamentos.index');
+
+        // Clientes
+        Route::get('/clientes', [ComercialController::class, 'clientesIndex'])
+            ->name('clientes.index');
+
+        // Tabelas de preço
+        Route::get('/tabelas', [ComercialController::class, 'tabelasIndex'])
+            ->name('tabelas.index');
+
+        // Relatórios
+        Route::get('/relatorios', [ComercialController::class, 'relatoriosIndex'])
+            ->name('relatorios.index');
+
+
+        // Dashboards Power BI do Comercial
+        Route::prefix('dashboards')->name('dashboards.')->group(function () {
+            // rota padrão: se acessar só /comercial/dashboards, cai no "vendas-geral"
+            Route::get('/', [ComercialDashboardController::class, 'show'])->name('index');
+
+            // rota com slug dinâmico: /comercial/dashboards/{slug}
+            Route::get('{slug}', [ComercialDashboardController::class, 'show'])->name('show');
+        });
+    });
+
+    Route::prefix('estoque')->name('estoque.')->group(function () {
+
+        // Tela principal do módulo Estoque
+        Route::get('/', [EstoqueController::class, 'menu'])
+            ->name('menu');
+
+        Route::prefix('relatorios')->name('relatorios.')->group(function () {
+
+            Route::get('/estoque-por-produto', [RelatoriosEstoqueController::class, 'estoquePorProduto'])
+                ->name('estoque_produto');
+
+            // 2) Estoque por Posição (Depósito / Galpão / Local)
+            Route::get('/estoque-por-posicao', [RelatoriosEstoqueController::class, 'estoquePorPosicao'])
+                ->name('estoque_posicao');
+
+            // 3) Movimentos por Produto (Detalhado)
+            Route::get('/movimentos-produto', [RelatoriosEstoqueController::class, 'movimentosPorProduto'])
+                ->name('mov_produto');
+
+            Route::get('/estoque-noteiros', [RelatoriosEstoqueController::class, 'relatorioNoteiros'])
+                ->name('noteiros');
+        });
+
+        // ========== Entrada de Mercadorias ==========
+        Route::prefix('entrada_mercadorias')->name('entrada.')->group(function () {
+            Route::get('/',                 [EntradaMercadoriaController::class, 'index'])->name('index');
+            Route::get('/create',           [EntradaMercadoriaController::class, 'create'])->name('create');
+            Route::post('/store',           [EntradaMercadoriaController::class, 'store'])->name('store');
+            Route::get('/{id}/edit',        [EntradaMercadoriaController::class, 'edit'])->name('edit');
+            Route::post('/{id}/update',     [EntradaMercadoriaController::class, 'update'])->name('update');
+            Route::delete('/{id}',          [EntradaMercadoriaController::class, 'destroy'])->name('destroy');
+
+            // ações
+            Route::post('/{id}/aprovar',    [EntradaMercadoriaController::class, 'aprovar'])->name('aprovar');
+            Route::post('/import-xml',      [EntradaMercadoriaController::class, 'importXml'])->name('importXml');
+
+            // ajax
+            Route::get('/pedido/{id}/itens', [EntradaMercadoriaController::class, 'pedidoItens'])->name('pedido.itens');
+            Route::get('/{id}/itens',       [EntradaMercadoriaController::class, 'itensEntrada'])->name('itensEntrada');
+
+            Route::post('/locais/quick-store', [EntradaMercadoriaController::class, 'storeLocalQuick'])->name('locais.quickStore');
+
+            // Ajax cascata/apoio gerais (sem duplicar prefixo)
+            Route::get('galpoes/por-deposito/{deposito}', [EntradaMercadoriaController::class, 'galpoesPorDepositoEntrada'])->name('galpoesPorDeposito');
+            Route::get('locais/por-galpao/{galpao}',      [EntradaMercadoriaController::class, 'locaisPorGalpaoEntrada'])->name('locaisPorGalpao');
+            Route::get('depositos/json',                  [EntradaMercadoriaController::class, 'depositosJson'])->name('depositos.json');
+        });
+
+        // === Pedidos de Saída ===
+        Route::prefix('pedidos-saida')->name('saida.')->group(function () {
+
+
+            // =========================
+            // CRUD / LISTAGEM
+            // =========================
+            Route::get('/',               [PedidoSaidaQBController::class, 'index'])->name('index');
+            Route::get('/list',           [PedidoSaidaQBController::class, 'list'])->name('list'); // JSON DataTable
+            Route::get('/detalhes',       [PedidoSaidaQBController::class, 'detalhes'])->name('detalhes_pedidosaida');
+
+            Route::get('/create',         [PedidoSaidaQBController::class, 'create'])->name('create');
+            Route::post('/',              [PedidoSaidaQBController::class, 'store'])->name('store');
+
+            Route::get('/{id}/edit',      [PedidoSaidaQBController::class, 'edit'])->name('edit');
+            Route::put('/{id}',           [PedidoSaidaQBController::class, 'update'])->name('update');
+            Route::delete('/{id}',        [PedidoSaidaQBController::class, 'destroy'])->name('destroy');
+
+            Route::get('/detalhes-produtos', [PedidoSaidaQBController::class, 'detalhes_produtos'])->name('detalhes_produtos');
+
+
+            // =========================
+            // FLUXO DO PEDIDO
+            // =========================
+
+            // Aprovação simples (reserva componentes)
+            Route::post('/{id}/aprovar', [PedidoSaidaQBController::class, 'aprovar'])->whereNumber('id')->name('aprovar');
+
+            // Cancelamento
+            Route::post('/{id}/cancelar',  [PedidoSaidaQBController::class, 'cancelar'])->whereNumber('id')->name('cancelar');
+
+            // Aprovação clássica (mantida para compatibilidade)
+            Route::post('/{pedidoId}/aprovar-pedido', [PedidoSaidaQBController::class, 'aprovarPedido'])->whereNumber('pedidoId')->name('aprovar_pedido');
+
+
+            // =========================
+            // ESTOQUE / PRODUÇÃO
+            // =========================
+
+            // Verificação de componentes (produção)
+            Route::get('/{pedidoId}/verificar-estoque', [PedidoSaidaQBController::class, 'verificarEstoque'])->whereNumber('pedidoId')->name('verificar_estoque_pedido');
+
+            // Checklist de produção
+            Route::get('/{pedidoId}/checklist-producao', [PedidoSaidaQBController::class, 'checklistProducao'])->whereNumber('pedidoId')->name('checklist_producao');
+
+            Route::post('/salvar-checklist', [PedidoSaidaQBController::class, 'salvarChecklist'])->name('salvar_checklist');
+
+
+            // =========================
+            // 🔥 VLT PRONTO / CARRINHO
+            // =========================
+
+            // Lista VLTs disponíveis por JOGO (carrinho)
+            Route::get('/{pedidoId}/vlt-carrinho', [PedidoSaidaQBController::class, 'verificarVltCarrinho'])->whereNumber('pedidoId')->name('vlt_carrinho');
+
+            // Reservar VLTs selecionados (POST carrinho)
+            Route::post(
+                '/{pedidoId}/vlt-reservar',
+                [PedidoSaidaQBController::class, 'reservarVltCarrinho']
+            )->whereNumber('pedidoId')->name('vlt_reservar');
+
+            // Remover reserva de um VLT
+            Route::post(
+                '/{pedidoId}/vlt-remover',
+                [PedidoSaidaQBController::class, 'removerReservaVlt']
+            )->whereNumber('pedidoId')->name('vlt_remover');
+
+            // Resumo VLT do pedido (quanto falta / se pode finalizar)
+            Route::get(
+                '/{pedidoId}/vlt-resumo',
+                [PedidoSaidaQBController::class, 'resumoVltPedido']
+            )->whereNumber('pedidoId')->name('vlt_resumo');
+
+
+            // =========================
+            // 🚀 APROVAÇÃO INTELIGENTE
+            // =========================
+            // - reserva componentes
+            // - devolve resumo VLT
+            // - indica ação sugerida (finalizar ou produção)
+            Route::post(
+                '/{pedidoId}/aprovar-decisao',
+                [PedidoSaidaQBController::class, 'aprovarComDecisao']
+            )->whereNumber('pedidoId')->name('aprovar_decisao');
+
+            Route::get('/pdvs-json', [PedidoSaidaQBController::class, 'pdvsJson'])
+                ->name('pdvsJson');
+
+            Route::get('/{pedidoId}/vlt-pronto', [PedidoSaidaQBController::class, 'verificarVltPronto'])
+                ->whereNumber('pedidoId')->name('vlt_pronto_check');
+
+            Route::post('/{pedidoId}/vlt-pronto-reservar', [PedidoSaidaQBController::class, 'reservarVltPronto'])
+                ->whereNumber('pedidoId')->name('vlt_pronto_reservar');
+
+            Route::post('/estoque/pedidos-saida/{id}/vlt-carrinho/reservar', [PedidoSaidaQBController::class, 'reservarVltCarrinho']);
+
+            // novo (Step 2 - Reservar VLTs)
+            Route::post('/estoque/pedidos-saida/{id}/vlts/reservar', [PedidoSaidaQBController::class, 'reservarVltsSelecionados'])
+                ->name('saida.reservarVltsSelecionados');
+        });
+
+        // ===============================
+        // 🔁 TRANSFERÊNCIAS DE PRODUTOS
+        // ===============================
+        Route::prefix('transferencias')->name('transferencias.')->group(function () {
+
+            // tela principal
+            Route::get('/', [TransferenciasController::class, 'index'])
+                ->name('index');
+
+            // ajax / buscas
+            Route::get('/buscar-produtos', [TransferenciasController::class, 'buscarProdutos'])
+                ->name('buscar_produtos');
+
+            Route::get('/resumo-produto', [TransferenciasController::class, 'resumoProduto'])
+                ->name('resumo_produto');
+
+            Route::get('/depositos', [TransferenciasController::class, 'listarDepositos'])
+                ->name('depositos');
+
+            Route::get('/enderecos/{depositoId}', [TransferenciasController::class, 'enderecosPorDeposito'])
+                ->whereNumber('depositoId')
+                ->name('enderecos_por_deposito');
+
+            Route::get('/galpoes/{depositoId}', [TransferenciasController::class, 'galpoesPorDeposito'])
+                ->whereNumber('depositoId')
+                ->name('galpoes_por_deposito');
+
+            Route::get('/locais/{galpaoId}', [TransferenciasController::class, 'locaisPorGalpao'])
+                ->whereNumber('galpaoId')
+                ->name('locais_por_galpao');
+
+            // histórico
+            Route::get('/historico', [TransferenciasController::class, 'historicoProduto'])
+                ->name('historico_produto');
+
+            // select2 noteiros
+            Route::get('/ajax/noteiros', [TransferenciasController::class, 'noteirosSelect2'])
+                ->name('noteiros');
+
+            Route::get('/noteiros-por-endereco', [TransferenciasController::class, 'noteirosPorEndereco'])
+                ->name('noteiros_por_endereco');
+
+            // salvar transferência
+            Route::post('/', [TransferenciasController::class, 'store'])
+                ->name('store');
+        });
+
+        // ===============================
+        // 📦 LOCAIS DE ARMAZENAMENTO (Depósitos / Galpões / Locais)
+        // ===============================
+        Route::prefix('locais-armazenamento')->name('armazenamento.')->group(function () {
+
+            // ✅ rota que seu menu está chamando
+            Route::get('/', [LocaisArmazenamentoController::class, 'index'])->name('index');
+
+            // resource sem index (porque o index agora é "/locais-armazenamento")
+            Route::resource('locais', LocaisArmazenamentoController::class)
+                ->except(['index'])
+                ->names('locais');
+
+            // Listagens / vínculos
+            Route::get('depositos/{deposito}/locais',   [LocaisArmazenamentoController::class, 'porDeposito'])
+                ->whereNumber('deposito')
+                ->name('locais.por_deposito');
+
+            Route::get('depositos/{deposito}/galpoes',  [LocaisArmazenamentoController::class, 'galpoesPorDeposito'])
+                ->whereNumber('deposito')
+                ->name('galpoes.por_deposito');
+
+            Route::post('depositos/{deposito}/galpoes', [LocaisArmazenamentoController::class, 'storeGalpao'])
+                ->whereNumber('deposito')
+                ->name('galpoes.store');
+
+            Route::get('galpoes/{galpao}/locais',       [LocaisArmazenamentoController::class, 'locaisPorGalpao'])
+                ->whereNumber('galpao')
+                ->name('locais.por_galpao');
+
+            Route::post('galpoes/{galpao}/locais',      [LocaisArmazenamentoController::class, 'storeLocal'])
+                ->whereNumber('galpao')
+                ->name('locais.store_vinculado');
+
+            // Depósitos
+            Route::post('depositos', [LocaisArmazenamentoController::class, 'storeDeposito'])
+                ->name('depositos.store');
+
+            Route::get('depositos/{id}/json', [LocaisArmazenamentoController::class, 'showDeposito'])
+                ->whereNumber('id')
+                ->name('depositos.json');
+
+            Route::put('depositos/{id}', [LocaisArmazenamentoController::class, 'updateDeposito'])
+                ->whereNumber('id')
+                ->name('depositos.update');
+
+            // Galpões
+            Route::get('galpoes/{id}/json', [LocaisArmazenamentoController::class, 'showGalpao'])
+                ->whereNumber('id')
+                ->name('galpoes.json');
+
+            Route::put('galpoes/{id}', [LocaisArmazenamentoController::class, 'updateGalpao'])
+                ->whereNumber('id')
+                ->name('galpoes.update');
+
+            // Locais (helpers json/update)
+            Route::get('locais/{id}/json', [LocaisArmazenamentoController::class, 'showLocal'])
+                ->whereNumber('id')
+                ->name('locais.json');
+
+            Route::put('locais/{id}', [LocaisArmazenamentoController::class, 'updateLocal'])
+                ->whereNumber('id')
+                ->name('locais.update');
+
+            // Toggle status
+            Route::patch('locais/{id}/toggle-status', [LocaisArmazenamentoController::class, 'toggleStatus'])
+                ->whereNumber('id')
+                ->name('locais.toggle_status');
+        });
+
+        // futuras rotas internas
+        // Route::get('/entradas', ...)->name('entradas.index');
+        // Route::get('/transferencias', ...)->name('transferencias.index');
+        // Route::get('/relatorios', ...)->name('relatorios.index');
+    });
+
     Route::prefix('supplychain-novo')->name('supplychain.novo.')->group(function () {
         Route::get('/', [SupplyChainNovoController::class, 'index'])->name('index');
     });
@@ -293,6 +671,45 @@ Route::middleware('auth')->group(function () {
     | Evita 'supplychain/supplychain'.
     */
     Route::prefix('supplychain')->group(function () {
+
+        Route::prefix('estoque')->name('sc.estoque.')->group(function () {
+
+            Route::get('unique-entry', [EstoqueUniqueController::class, 'create'])->name('unique.create');
+
+            Route::post('unique-entry', [EstoqueUniqueController::class, 'store'])->name('unique.store');
+
+            // NOVO: galpões por depósito
+            Route::get('/depositos/{id}/galpoes', [EstoqueUniqueController::class, 'galpoesPorDepositoteste'])
+                ->name('galpoes_por_depositoteste');
+
+            // NOVO: locais por galpão
+            Route::get('/galpoes/{id}/locais', [EstoqueUniqueController::class, 'locaisPorGalpaoteste'])
+                ->name('locais_por_galpaoteste');
+        });
+
+
+        Route::prefix('sc/relatorios')
+            ->name('sc.rel.')
+            ->group(function () {
+
+                Route::get('/buscar-produtos', [RelatoriosEstoqueController::class, 'buscarProdutosRelatorio'])->name('buscar_produtos_rel');
+
+                // 1) Estoque por Produto (Entradas / Saídas / Disponível)
+                Route::get('/estoque/produto', [RelatoriosEstoqueController::class, 'estoquePorProduto'])
+                    ->name('estoque_produto');
+
+                // 2) Estoque por Posição (Depósito / Galpão / Local)
+                Route::get('/estoque/posicao', [RelatoriosEstoqueController::class, 'estoquePorPosicao'])
+                    ->name('estoque_posicao');
+
+                // 3) Movimentos por Produto (Detalhado)
+                Route::get('/movimentos/produto', [RelatoriosEstoqueController::class, 'movimentosPorProduto'])
+                    ->name('mov_produto');
+
+                Route::get('/noteiros', [RelatoriosEstoqueController::class, 'relatorioNoteiros'])
+                    ->name('noteiros');
+            });
+
 
         Route::prefix('chamadosNovo')->name('supplychain.chamados.')->group(function () {
 
@@ -355,8 +772,6 @@ Route::middleware('auth')->group(function () {
                 ->whereNumber('id')->name('anexos');
             Route::post('/{id}/anexar',        [ChamadosNovoController::class, 'anexar'])
                 ->whereNumber('id')->name('anexar');
-
-         
         });
 
 
@@ -422,46 +837,10 @@ Route::middleware('auth')->group(function () {
             Route::get('/locais/{galpao}',   [AgrupamentoProdutosController::class, 'locais'])->name('locais');
         });
 
-        // === Pedidos de Saída ===
-        Route::prefix('pedidos-saida')->name('sc.pedidos_saida.')->group(function () {
-            Route::get('/',              [PedidoSaidaQBController::class, 'index'])->name('index');
-            Route::get('/detalhes',        [PedidoSaidaQBController::class, 'detalhes'])->name('detalhes_pedidosaida');
-
-            Route::get('/list',          [PedidoSaidaQBController::class, 'list'])->name('list');       // JSON p/ DataTable
-            Route::get('/create',        [PedidoSaidaQBController::class, 'create'])->name('create');
-            Route::post('/',             [PedidoSaidaQBController::class, 'store'])->name('store');
-
-            Route::get('/{id}/edit',     [PedidoSaidaQBController::class, 'edit'])->name('edit');
-            Route::put('/{id}',          [PedidoSaidaQBController::class, 'update'])->name('update');
-            Route::delete('/{id}',       [PedidoSaidaQBController::class, 'destroy'])->name('destroy');
-
-            // Ações de fluxo
-            Route::post('/{id}/aprovar', [PedidoSaidaQBController::class, 'aprovar'])->name('aprovar');
-            Route::post('/{id}/cancelar', [PedidoSaidaQBController::class, 'cancelar'])->name('cancelar');
-
-            Route::get('/detalhes-produtos', [PedidoSaidaQBController::class, 'detalhes_produtos'])
-                ->name('detalhes_produtos');
 
 
-            // 2) Verificação de estoque (modal)
-            Route::get('/{pedidoId}/verificar-estoque', [PedidoSaidaQBController::class, 'verificarEstoque'])
-                ->whereNumber('pedidoId')
-                ->name('verificar_estoque_pedido');
 
-            // 3) Aprovar pedido (total ou por terminal) — POST { terminal_id? }
-            Route::post('/{pedidoId}/aprovar-pedido', [PedidoSaidaQBController::class, 'aprovarPedido'])
-                ->whereNumber('pedidoId')
-                ->name('aprovar_pedido');
 
-            // 4) Checklist de produção (modal)
-            Route::get('/{pedidoId}/checklist-producao', [PedidoSaidaQBController::class, 'checklistProducao'])
-                ->whereNumber('pedidoId')
-                ->name('checklist_producao');
-
-            // 5) Salvar checklist (POST JSON: {pedido_id, checklist[]})
-            Route::post('/salvar-checklist', [PedidoSaidaQBController::class, 'salvarChecklist'])
-                ->name('salvar_checklist');
-        });
 
         Route::get('/movimentacao',        [MovimentacaoMercadoriasController::class, 'index'])->name('sc.mov.index');
         Route::get('/movimentacao/data',   [MovimentacaoMercadoriasController::class, 'datatable'])->name('sc.mov.data');   // JSON p/ DataTable
@@ -485,12 +864,16 @@ Route::middleware('auth')->group(function () {
             Route::get('/{id}/itens',       [EntradaMercadoriaController::class, 'itensEntrada'])->name('itensEntrada');
 
             Route::post('/locais/quick-store', [EntradaMercadoriaController::class, 'storeLocalQuick'])->name('locais.quickStore');
+
+            // Ajax cascata/apoio gerais (sem duplicar prefixo)
+            Route::get('galpoes/por-deposito/{deposito}', [EntradaMercadoriaController::class, 'galpoesPorDepositoEntrada'])->name('galpoesPorDeposito');
+            Route::get('locais/por-galpao/{galpao}',      [EntradaMercadoriaController::class, 'locaisPorGalpaoEntrada'])->name('locaisPorGalpao');
+            Route::get('depositos/json',                  [EntradaMercadoriaController::class, 'depositosJson'])->name('depositos.json');
         });
 
         // Ajax cascata/apoio gerais (sem duplicar prefixo)
-        Route::get('galpoes/por-deposito/{deposito}', [EntradaMercadoriaController::class, 'galpoesPorDeposito'])->name('galpoes.por_deposito');
-        Route::get('locais/por-galpao/{galpao}',      [EntradaMercadoriaController::class, 'locaisPorGalpao'])->name('locais.por_galpao');
-        Route::get('depositos/json',                  [EntradaMercadoriaController::class, 'depositosJson'])->name('depositos.json');
+        //Route::get('galpoes/por-deposito/{deposito}', [EntradaMercadoriaController::class, 'galpoesPorDeposito'])->name('galpoes.por_deposito');
+        //Route::get('locais/por-galpao/{galpao}',      [EntradaMercadoriaController::class, 'locaisPorGalpao'])->name('locais.por_galpao');
 
         // ========== Pedidos de Compra ==========
         Route::prefix('pedidos-compra')->name('pedidoscompra.')->group(function () {

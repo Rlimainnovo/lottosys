@@ -4,13 +4,25 @@
   const R = (window.SC_ROUTES && window.SC_ROUTES.chamadoShow) || {};
   if (!R || !R.id) return;
 
+  const BASE_CH = (window.SC_ROUTES && window.SC_ROUTES.chamados) || {};
+
   // ====== helpers base ======
-  const $  = (s, root) => (root || document).querySelector(s);
+  const $ = (s, root) => (root || document).querySelector(s);
   const $$ = (s, root) => Array.from((root || document).querySelectorAll(s));
   const IS_TECH = !!R.isTech;
   const CSRF =
     document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ||
-    document.querySelector('input[name="_token"]')?.value || '';
+    document.querySelector('input[name="_token"]')?.value ||
+    '';
+
+  function escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#039;');
+  }
 
   function openOSPrint(url) {
     try {
@@ -25,41 +37,65 @@
   let selectedProduto = null;
   let saldoAtual = 0;
 
+  // Carrinho de locais: Map<local_id, {id, text, saldo, qty}>
   const CART = new Map();
 
+  // Cache de noteiros (IDs únicos)
+  let NOTEIROS_CACHE = [];
+
+  // Conjunto global de IDs únicos que já foram usados em itens do chamado
+  const USED_NOTEIROS = new Set();
+
   const BUSCA_MIN = 2;
-  let suggestBox, lastQuery = '', debounceTimer = null;
+  let suggestBox,
+    lastQuery = '',
+    debounceTimer = null;
 
   const fmtDT = (v) => {
     if (!v) return '-';
     const d = new Date(v);
     if (Number.isNaN(+d)) return String(v);
     try {
-      return new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' }).format(d);
+      return new Intl.DateTimeFormat('pt-BR', {
+        dateStyle: 'short',
+        timeStyle: 'short',
+      }).format(d);
     } catch {
       return d.toLocaleString();
     }
   };
 
   async function guardedFetch(url, opts = {}, onForbidden) {
-    const isForm = (opts.body instanceof FormData);
+    const isForm = opts.body instanceof FormData;
     const init = {
       headers: {
         Accept: 'application/json',
         'X-Requested-With': 'XMLHttpRequest',
         ...(isForm ? {} : { 'Content-Type': 'application/json' }),
-        ...(CSRF ? { 'X-CSRF-TOKEN': CSRF } : {})
+        ...(CSRF ? { 'X-CSRF-TOKEN': CSRF } : {}),
       },
       credentials: 'same-origin',
-      ...opts
+      ...opts,
     };
+
     const resp = await fetch(url, init);
+
     if (resp.status === 401 || resp.status === 403) {
       onForbidden?.();
-      const j = await resp.json().catch(() => null);
-      const msg = j?.message || j?.error || 'Sem permissão para executar esta ação.';
+
+      // tenta extrair msg em json, mas não assume que existe
+      let msg = 'Sem permissão para executar esta ação.';
+      const ct = resp.headers.get('content-type') || '';
+      if (ct.includes('application/json')) {
+        const j = await resp.json().catch(() => null);
+        msg = j?.message || j?.error || msg;
+      } else {
+        const t = await resp.text().catch(() => '');
+        if (t && t.length < 200) msg = t;
+      }
       throw new Error(msg);
     }
+
     return resp;
   }
 
@@ -72,25 +108,90 @@
     });
   }
 
-  // ====== localização (fixa 4/1 se não houver selects) ======
+  // ====== STATUS: helpers visuais ======
+  const STATUS_BADGE = {
+    aguardando_peca: 'warning',
+    aguardando_aprovacao: 'info',
+    finalizado: 'success',
+    cancelado: 'danger',
+    aberto: 'primary',
+  };
+  const STATUS_LABEL = {
+    aberto: 'Aberto',
+    em_andamento: 'Em andamento',
+    aguardando_peca: 'Aguard. peça',
+    aguardando_aprovacao: 'Aguard. aprovação',
+    finalizado: 'Finalizado',
+    cancelado: 'Cancelado',
+  };
+
+  function prettify(s) {
+    return STATUS_LABEL[s] || String(s || '').replaceAll('_', ' ');
+  }
+
+  function removeStartButton() {
+    const btnStart = document.querySelector('.js-status[data-status="em_andamento"]');
+    if (btnStart) btnStart.remove();
+  }
+
+  function hideAllStatusButtons() {
+    const group = document.querySelector('.btn-group');
+    if (group) group.remove();
+  }
+
+  function applyBadge(el, status) {
+    if (!el) return;
+    el.className = 'badge badge-status';
+    if (status === 'em_andamento') {
+      el.classList.add('is-em-andamento');
+    } else {
+      const cls = STATUS_BADGE[status] || 'secondary';
+      el.classList.add('rounded-pill', `bg-${cls}`);
+    }
+    el.textContent = prettify(status);
+  }
+
+  function setStatusUI(status) {
+    applyBadge($('#show-status'), status);
+    const resumo = $('#resumo-status');
+    if (resumo) resumo.textContent = prettify(status);
+
+    if (status === 'em_andamento') removeStartButton();
+
+    if (status === 'finalizado' || status === 'cancelado') {
+      hideAllStatusButtons();
+    }
+  }
+
+  // ====== localização ======
   const getDepositoId = () => {
-    const el = $('#dep_id');
-    return Number((el && el.value) ? el.value : '4');
+    const sel = $('#dep_id');
+    const v = sel?.value;
+    if (v) return Number(v);
+    if (R.depositoId) return Number(R.depositoId);
+    return 1;
   };
-  const getGalpaoId   = () => {
-    const el = $('#galp_id');
-    return Number((el && el.value) ? el.value : '1');
+
+  const getGalpaoId = () => {
+    const sel = $('#galp_id');
+    const v = sel?.value;
+    if (v) return Number(v);
+    if (R.galpaoId) return Number(R.galpaoId);
+    return 1;
   };
-  const getLocalId    = () => Number($('#loc_id')?.value || '0');
+
+  const getLocalId = () => Number($('#loc_id')?.value || '0');
 
   // ====== permissões no front ======
   if (!IS_TECH) {
     disableAll($$('.js-status'));
     disableAll([$('#btn-finalizar')]);
+
     $('#frm-item')?.addEventListener('submit', (e) => {
       e.preventDefault();
       alert('Somente técnicos podem adicionar materiais.');
     });
+
     $('#frm-anexo')?.addEventListener('submit', (e) => {
       e.preventDefault();
       alert('Somente técnicos podem anexar arquivos.');
@@ -102,18 +203,21 @@
     $$('.js-status').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const status = btn.dataset.status;
-        const obs = prompt(`Observação para mudar status para "${status.replaceAll('_', ' ')}" (opcional):`) || '';
+        const obs = prompt(`Observação para mudar status para "${prettify(status)}" (opcional):`) || '';
         const fd = new FormData();
         fd.append('status', status);
         if (obs) fd.append('obs', obs);
 
         try {
-          const resp = await guardedFetch(R.status, { method: 'POST', body: fd }, () => disableAll($$('.js-status')));
+          if (!R.status) throw new Error('Rota de status não configurada.');
+          const resp = await guardedFetch(
+            R.status,
+            { method: 'POST', body: fd },
+            () => disableAll($$('.js-status')),
+          );
           const j = await resp.json().catch(() => null);
           if (!resp.ok || j?.ok === false) throw new Error(j?.error || j?.message || 'Falha ao mudar status.');
-          $('#show-status') && ($('#show-status').textContent = status.replaceAll('_', ' '));
-          $('#resumo-status') && ($('#resumo-status').textContent = status.replaceAll('_', ' '));
-          alert('Status atualizado!');
+          setStatusUI(status);
         } catch (e) {
           alert(e.message || 'Erro ao mudar status.');
         }
@@ -125,58 +229,218 @@
       const fd = new FormData();
       if (obs) fd.append('obs', obs);
       try {
-        const resp = await guardedFetch(R.finalizar, { method: 'POST', body: fd }, () => disableAll([$('#btn-finalizar')]));
+        if (!R.finalizar) throw new Error('Rota de finalizar não configurada.');
+        const resp = await guardedFetch(
+          R.finalizar,
+          { method: 'POST', body: fd },
+          () => disableAll([$('#btn-finalizar')]),
+        );
         const j = await resp.json().catch(() => null);
         if (!resp.ok || j?.ok === false) throw new Error(j?.error || j?.message || 'Falha ao finalizar.');
-        $('#show-status') && ($('#show-status').textContent = 'finalizado');
-        $('#resumo-status') && ($('#resumo-status').textContent = 'finalizado');
-        alert('Chamado finalizado!');
+        setStatusUI('finalizado');
       } catch (e) {
         alert(e.message || 'Erro ao finalizar.');
       }
     });
   }
 
+  // ===========================================================
+  // CLIENTE: Operador / Local / Equipamento (DETALHADO)
+  // ===========================================================
+  async function bootClienteDetalhes() {
+    const meta = document.getElementById('cliente-extra');
+    if (!meta) return;
+
+    const opId = Number(meta.dataset.opId || '0');
+    const locId = Number(meta.dataset.opLocalId || '0');
+    const eqId = Number(meta.dataset.equipId || '0');
+
+    const s2Operadores = R.s2Operadores || BASE_CH.s2Operadores || '';
+    const s2Locais = R.s2Locais || BASE_CH.s2Locais || '';
+    const s2Maquinas = R.s2Maquinas || BASE_CH.s2Maquinas || '';
+
+    const setText = (id, value) => {
+      if (value === undefined || value === null || value === '') return;
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.textContent = String(value);
+    };
+
+    // OPERADOR
+    if (opId && s2Operadores) {
+      try {
+        const url = new URL(s2Operadores, window.location.origin);
+        url.searchParams.set('id', String(opId));
+        url.searchParams.set('id_operador', String(opId));
+        url.searchParams.set('q', String(opId));
+
+        const resp = await guardedFetch(url.toString(), { method: 'GET' });
+        const j = await resp.json().catch(() => ({}));
+
+        let lista = [];
+        if (Array.isArray(j.operadores)) lista = j.operadores;
+        else if (Array.isArray(j.results)) lista = j.results;
+        else if (Array.isArray(j)) lista = j;
+
+        const op = lista.find((o) => Number(o.id) === opId) || lista[0];
+
+        if (op) {
+          const nome = op.nome || op.text || op.nome_operador;
+          const email =
+            op.email ||
+            op.email_operador ||
+            (op.extra && (op.extra.email || op.extra.email_operador));
+
+          setText('cli-op-nome', nome);
+          setText('cli-op-email', email);
+        }
+      } catch (e) {
+        console.warn('[Cliente] erro carregando operador:', e);
+      }
+    }
+
+    // LOCAL
+    if (locId && s2Locais && opId) {
+      try {
+        const url = new URL(s2Locais, window.location.origin);
+        url.searchParams.set('id_operador', String(opId));
+        url.searchParams.set('operador_id', String(opId));
+
+        const resp = await guardedFetch(url.toString(), { method: 'GET' });
+        const j = await resp.json().catch(() => ({}));
+
+        let lista = [];
+        if (Array.isArray(j.locais)) lista = j.locais;
+        else if (Array.isArray(j.results)) lista = j.results;
+        else if (Array.isArray(j)) lista = j;
+
+        const loc = lista.find((l) => Number(l.id_local ?? l.id ?? l.value) === locId) || lista[0];
+
+        if (loc) {
+          const nome = loc.nome || loc.text;
+          const estab = loc.estabelecimento || '';
+          const business = loc.business || '';
+
+          const tipoEnd = loc.tipo_end ? loc.tipo_end + ' ' : '';
+          const endBase = loc.endereco || '';
+          const numero = loc.numero ? `, ${loc.numero}` : '';
+          const complemento = loc.complemento ? ` ${loc.complemento}` : '';
+          const bairro = loc.bairro ? ` - ${loc.bairro}` : '';
+          const distrito = loc.distrito ? ` - ${loc.distrito}` : '';
+          const cep = loc.cep ? ` - CEP ${loc.cep}` : '';
+          const ref = loc.ponto_referencia ? ` (${loc.ponto_referencia})` : '';
+
+          const enderecoFull = `${tipoEnd}${endBase}${numero}${complemento}${bairro}${distrito}${cep}${ref}`.trim();
+
+          setText('cli-loc-nome', nome);
+          setText('cli-loc-estab', estab);
+          setText('cli-loc-business', business);
+          setText('cli-loc-endereco', enderecoFull || undefined);
+          setText('cli-loc-responsavel', loc.responsavel || loc.responsavel_pdv);
+          setText('cli-loc-contato', loc.contato || loc.contato_pdv);
+        }
+      } catch (e) {
+        console.warn('[Cliente] erro carregando local:', e);
+      }
+    }
+
+    // EQUIPAMENTO
+    if (eqId && s2Maquinas && locId) {
+      try {
+        const url = new URL(s2Maquinas, window.location.origin);
+        url.searchParams.set('id_local', String(locId));
+        url.searchParams.set('local_id', String(locId));
+        url.searchParams.set('numero', String(eqId));
+        url.searchParams.set('q', String(eqId));
+
+        const resp = await guardedFetch(url.toString(), { method: 'GET' });
+        const j = await resp.json().catch(() => []);
+        let lista = [];
+        if (Array.isArray(j)) lista = j;
+        else if (Array.isArray(j.results)) lista = j.results;
+
+        const eq = lista.find((m) => Number(m.numero ?? m.id ?? m.value) === eqId) || lista[0];
+
+        if (eq) {
+          setText('cli-eq-tipo', eq.tipo || eq.id_tipo_maquina);
+          setText('cli-eq-descricao', eq.descricao || eq.nome || eq.jogo);
+          setText('cli-eq-interface', eq.interface || eq.id_interface);
+        }
+      } catch (e) {
+        console.warn('[Cliente] erro carregando equipamento:', e);
+      }
+    }
+  }
+
   // ====== COMENTÁRIOS ======
   async function loadComentarios() {
     const ul = $('#lista-comentarios');
     if (!ul) return;
-    ul.innerHTML = '<li class="list-group-item text-muted text-center">Carregando…</li>';
+    if (!R.comentarios) {
+      ul.innerHTML =
+        '<li class="list-group-item text-muted text-center">Rota de comentários não configurada.</li>';
+      return;
+    }
+
+    ul.innerHTML =
+      '<li class="list-group-item text-muted text-center">Carregando…</li>';
+
     try {
       const resp = await fetch(R.comentarios, { headers: { Accept: 'application/json' } });
-      const j = await resp.json();
+      const j = await resp.json().catch(() => ({}));
       const rows = Array.isArray(j?.data) ? j.data : [];
+
       if (!rows.length) {
-        ul.innerHTML = '<li class="list-group-item text-muted text-center">Nenhum comentário.</li>';
+        ul.innerHTML =
+          '<li class="list-group-item text-muted text-center">Nenhum comentário.</li>';
         return;
       }
-      ul.innerHTML = rows.map((c) => `
-        <li class="list-group-item">
-          <div class="d-flex justify-content-between">
-            <strong>${c.autor || 'Usuário'}</strong>
-            <small class="text-muted">${fmtDT(c.created_at)}</small>
-          </div>
-          <div class="mt-1">${String(c.comentario || '').replace(/\n/g, '<br>')}</div>
-          ${c.visivel_cliente ? '<span class="badge bg-info mt-2">Visível ao cliente</span>' : ''}
-        </li>
-      `).join('');
+
+      ul.innerHTML = rows
+        .map((c) => {
+          const autor = escapeHtml(c.autor || 'Usuário');
+          const dt = fmtDT(c.created_at);
+          const txt = escapeHtml(String(c.comentario || '')).replace(/\n/g, '<br>');
+          const badge = c.visivel_cliente
+            ? '<span class="badge bg-info mt-2">Visível ao cliente</span>'
+            : '';
+          return `
+            <li class="list-group-item">
+              <div class="d-flex justify-content-between">
+                <strong>${autor}</strong>
+                <small class="text-muted">${dt}</small>
+              </div>
+              <div class="mt-1">${txt}</div>
+              ${badge}
+            </li>
+          `;
+        })
+        .join('');
     } catch {
-      ul.innerHTML = '<li class="list-group-item text-danger text-center">Erro ao carregar.</li>';
+      ul.innerHTML =
+        '<li class="list-group-item text-danger text-center">Erro ao carregar.</li>';
     }
   }
 
   function bindComentar() {
     const form = $('#frm-comentario');
-    if (!form) return;
+    if (!form || !R.comentar) return;
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       const fd = new FormData(form);
       try {
-        const resp = await guardedFetch(R.comentar, { method: 'POST', body: fd }, () => {
-          const btn = form.querySelector('button[type="submit"]');
-          if (btn) { btn.disabled = true; btn.classList.add('disabled'); }
-          form.querySelectorAll('textarea,input,select').forEach(el => el.disabled = true);
-        });
+        const resp = await guardedFetch(
+          R.comentar,
+          { method: 'POST', body: fd },
+          () => {
+            const btn = form.querySelector('button[type="submit"]');
+            if (btn) {
+              btn.disabled = true;
+              btn.classList.add('disabled');
+            }
+            form.querySelectorAll('textarea,input,select').forEach((el) => (el.disabled = true));
+          },
+        );
         const j = await resp.json().catch(() => null);
         if (!resp.ok || j?.ok === false) throw new Error(j?.error || j?.message || 'Falha ao comentar.');
         form.reset();
@@ -187,73 +451,103 @@
     });
   }
 
-  // ====== ITENS / MATERIAIS: lista ======
+  // ====== ITENS / MATERIAIS ======
   async function loadItens() {
     const tbody = $('#tbody-itens');
-    if (!tbody) return;
-    const COLS = (tbody.closest('table')?.querySelectorAll('thead th').length) || 8;
+    if (!tbody || !R.itens) return;
+
+    const COLS = (tbody.closest('table')?.querySelectorAll('thead th').length) || 9;
     tbody.innerHTML = `<tr><td colspan="${COLS}" class="text-center text-muted">Carregando…</td></tr>`;
+
     try {
       const resp = await fetch(R.itens, { headers: { Accept: 'application/json' } });
-      const j = await resp.json();
+      const j = await resp.json().catch(() => ({}));
       const rows = Array.isArray(j?.data) ? j.data : [];
       ITEMS_CACHE = rows;
 
+      USED_NOTEIROS.clear();
+
       if (!rows.length) {
         tbody.innerHTML = `<tr><td colspan="${COLS}" class="text-center text-muted">Nenhum item.</td></tr>`;
+        if (NOTEIROS_CACHE.length) renderNoteirosUI(NOTEIROS_CACHE);
         return;
       }
 
-      tbody.innerHTML = rows.map((x, i) => {
-        const lancado = !!x.lancamento_id;
-        const canDel  = !!R.itemDel && !lancado;
-        const delUrl  = R.itemDel ? R.itemDel.replace('__ITEM_ID__', x.id) : null;
+      tbody.innerHTML = rows
+        .map((x, i) => {
+          const lancado = !!x.lancamento_id;
+          const canDel = !!R.itemDel && !lancado;
+          const delUrl = R.itemDel ? R.itemDel.replace('__ITEM_ID__', x.id) : null;
 
-        return `
-          <tr data-id="${x.id}" data-lanc="${lancado ? 1 : 0}">
-            <td>${i + 1}</td>
-            <td>${x.sku ?? '-'}</td>
-            <td>${x.produto_nome ?? '-'}</td>
-            <td class="text-end">${x.qtd ?? '-'}</td>
-            <td>
-              ${x.tipo_lancamento ?? '-'}
-              ${lancado ? '<span class="badge bg-success ms-1">Lançado</span>' : ''}
-            </td>
-            <td>${x.observacao ?? '-'}</td>
-            <td><small class="text-muted">${fmtDT(x.created_at)}</small></td>
-            <td class="text-nowrap">
-              ${
-                R.itemDel
-                  ? `<button type="button" class="btn btn-sm btn-outline-danger btn-del-item"
-                             data-url="${delUrl || '#'}" ${canDel ? '' : 'disabled'}>
-                       <i class="fa fa-trash"></i>
-                     </button>`
-                  : '-'
-              }
-            </td>
-          </tr>
-        `;
-      }).join('');
+          const idUnicoRaw =
+            x.id_unico || x.ids_unicos || x.ids_noteiros || x.noteiros || x.noteiros_str || '';
+          const idUnicoStr = String(idUnicoRaw || '').trim();
+
+          // alimenta USED_NOTEIROS
+          if (idUnicoStr) {
+            const matches = idUnicoStr.match(/\d+/g);
+            if (matches) matches.forEach((n) => n && USED_NOTEIROS.add(String(n)));
+          }
+
+          return `
+            <tr data-id="${Number(x.id)}" data-lanc="${lancado ? 1 : 0}">
+              <td>${i + 1}</td>
+              <td>${escapeHtml(x.sku ?? '-')}</td>
+              <td>${escapeHtml(x.produto_nome ?? '-')}</td>
+              <td>${escapeHtml(idUnicoStr || '-')}</td>
+              <td class="text-end">${escapeHtml(x.qtd ?? '-')}</td>
+              <td>
+                ${escapeHtml(x.tipo_lancamento ?? '-')}
+                ${lancado ? '<span class="badge bg-success ms-1">Lançado</span>' : ''}
+              </td>
+              <td>${escapeHtml(x.observacao ?? '-')}</td>
+              <td><small class="text-muted">${fmtDT(x.created_at)}</small></td>
+              <td class="text-nowrap">
+                ${
+                  R.itemDel
+                    ? `<button type="button" class="btn btn-sm btn-outline-danger btn-del-item"
+                               data-url="${delUrl || '#'}" ${canDel ? '' : 'disabled'}>
+                         <i class="fa fa-trash"></i>
+                       </button>`
+                    : '-'
+                }
+              </td>
+            </tr>
+          `;
+        })
+        .join('');
+
+      if (NOTEIROS_CACHE.length) renderNoteirosUI(NOTEIROS_CACHE);
     } catch {
-      tbody.innerHTML = '<tr><td colspan="8" class="text-center text-danger">Erro ao carregar.</td></tr>';
+      tbody.innerHTML = `<tr><td colspan="${COLS}" class="text-center text-danger">Erro ao carregar.</td></tr>`;
     }
   }
 
   function bindRemoverItem() {
     const tbody = $('#tbody-itens');
     if (!tbody) return;
+
     tbody.addEventListener('click', async (e) => {
       const btn = e.target.closest('.btn-del-item');
       if (!btn) return;
 
-      if (!IS_TECH) { alert('Somente técnicos podem remover materiais.'); return; }
+      if (!IS_TECH) {
+        alert('Somente técnicos podem remover materiais.');
+        return;
+      }
 
       const tr = btn.closest('tr');
       const lancado = tr?.dataset.lanc === '1';
-      if (lancado) { alert('Este item já foi lançado no estoque e não pode ser removido.'); return; }
+      if (lancado) {
+        alert('Este item já foi lançado no estoque e não pode ser removido.');
+        return;
+      }
 
       const url = btn.dataset.url;
-      if (!url || url === '#') { alert('Rota de remoção indisponível.'); return; }
+      if (!url || url === '#') {
+        alert('Rota de remoção indisponível.');
+        return;
+      }
 
       if (!confirm('Remover este item?')) return;
 
@@ -269,7 +563,7 @@
     });
   }
 
-  // ====== Pré-visualização (saldo e “indisponível”) ======
+  // ====== Pré-visualização ======
   function ensureIndispPreview() {
     const box = $('#preview_prod');
     if (!box) return;
@@ -284,14 +578,38 @@
     }
   }
 
+  function clearLocaisUI() {
+    const box = $('#box_locais');
+    if (box) {
+      box.style.display = 'none';
+      const list = $('#lista_locais_saldo', box);
+      if (list) list.innerHTML = '';
+    }
+    CART.clear();
+  }
+
+  function clearNoteirosUI() {
+    NOTEIROS_CACHE = [];
+    const box = $('#box_noteiros');
+    const list = $('#noteiros_list');
+    if (box) box.style.display = 'none';
+    if (list) list.innerHTML = '';
+    const search = $('#busca_noteiro');
+    if (search) search.value = '';
+  }
+
   function renderPreviewClear() {
     selectedProduto = null;
     saldoAtual = 0;
     CART.clear();
-    $('#produto_id') && ($('#produto_id').value = '');
-    $('#produto_sku') && ($('#produto_sku').value = '');
-    $('#prev_sku') && ($('#prev_sku').textContent = '-');
-    $('#prev_nome') && ($('#prev_nome').textContent = '-');
+    NOTEIROS_CACHE = [];
+    USED_NOTEIROS.clear();
+
+    if ($('#produto_id')) $('#produto_id').value = '';
+    if ($('#produto_sku')) $('#produto_sku').value = '';
+    if ($('#prev_sku')) $('#prev_sku').textContent = '-';
+    if ($('#prev_nome')) $('#prev_nome').textContent = '-';
+
     const saldoEl = $('#prev_saldo');
     if (saldoEl) {
       saldoEl.textContent = '0';
@@ -300,9 +618,15 @@
     }
     const ind = $('#prev_indisp');
     if (ind) ind.textContent = '0';
-    $('#preview_prod') && ($('#preview_prod').hidden = true);
-    const ui = $('#box_locais');
-    if (ui) ui.remove();
+    if ($('#preview_prod')) $('#preview_prod').hidden = true;
+
+    clearLocaisUI();
+    clearNoteirosUI();
+
+    const sumSel = $('#sum_sel');
+    if (sumSel) sumSel.textContent = '0';
+    const sumFalta = $('#sum_falta');
+    if (sumFalta) sumFalta.textContent = '0';
   }
 
   function updateSaldoVisual(v) {
@@ -315,8 +639,17 @@
 
   function updateIndisponivel() {
     ensureIndispPreview();
+
     const tipo = $('#tipo_lanc')?.value || 'S';
-    const totalSelecionado = Array.from(CART.values()).reduce((acc, it) => acc + (Number(it.qty) || 0), 0);
+
+    const totalLocais = Array.from(CART.values()).reduce(
+      (acc, it) => acc + (Number(it.qty) || 0),
+      0,
+    );
+
+    const totalNoteiros = $$('.ck-noteiro:checked:not([data-used="1"])').length;
+    const totalSelecionado = totalLocais + totalNoteiros;
+
     const indEl = $('#prev_indisp');
     if (!indEl) return;
 
@@ -334,6 +667,7 @@
 
     const falta = Math.max(0, totalSelecionado - (saldoAtual || 0));
     indEl.textContent = String(falta);
+
     const sumFalta = $('#sum_falta');
     if (sumFalta) sumFalta.textContent = String(falta);
 
@@ -346,12 +680,16 @@
     }
 
     const totalSpan = $('#loc_total_sel');
-    if (totalSpan) totalSpan.textContent = String(totalSelecionado);
+    if (totalSpan) totalSpan.textContent = String(totalLocais);
   }
 
-  // ====== UI dos LOCAIS (carrinho) ======
+  // ====== UI dos LOCAIS ======
   function ensureLocaisUI() {
-    if ($('#box_locais')) return $('#box_locais');
+    const existing = $('#box_locais');
+    if (existing) {
+      existing.style.display = '';
+      return existing;
+    }
 
     const form = $('#frm-item');
     if (!form) return null;
@@ -363,7 +701,12 @@
     wrap.innerHTML = `
       <div class="prod-preview">
         <div class="d-flex justify-content-between align-items-center mb-2">
-          <div class="label">Distribuir quantidade por LOCAL (Dep. ${getDepositoId()} · Galpão ${getGalpaoId()})</div>
+          <div class="label">
+            Distribuir quantidade por LOCAL
+            <span class="text-muted small">
+              (Dep. ${getDepositoId()} · Galpão ${getGalpaoId()})
+            </span>
+          </div>
           <small class="text-muted">Use os botões para ajustar as quantidades</small>
         </div>
         <div id="lista_locais_saldo" class="list-group mb-2"></div>
@@ -391,14 +734,16 @@
   function bindLocaisUIHandlers() {
     $('#btn_loc_limpar')?.addEventListener('click', () => {
       CART.clear();
-      $$('#lista_locais_saldo .loc-row input[type="number"]').forEach(inp => inp.value = '0');
-      $$('#lista_locais_saldo .loc-row .ck-loc').forEach(ck => (ck.checked = false));
+      $$('#lista_locais_saldo .loc-row input[type="number"]').forEach((inp) => (inp.value = '0'));
+      $$('#lista_locais_saldo .loc-row .ck-loc').forEach((ck) => (ck.checked = false));
       updateIndisponivel();
     });
   }
 
   function renderLocaisList(locais) {
-    ensureLocaisUI();
+    const container = ensureLocaisUI();
+    if (container) container.style.display = '';
+
     const box = $('#lista_locais_saldo');
     if (!box) return;
 
@@ -407,34 +752,36 @@
       return;
     }
 
-    box.innerHTML = locais.map(l => {
-      const id = Number(l.id);
-      const saldo = Number(l.saldo || 0);
-      const text = (l.text || `Local ${id}`).replace(/</g,'&lt;').replace(/>/g,'&gt;');
-      const checked = CART.has(id) ? 'checked' : '';
-      const val = CART.get(id)?.qty ?? 0;
-      const okTag = saldo > 0 ? '<span class="badge bg-success">OK</span>' : '<span class="badge bg-secondary">0</span>';
+    box.innerHTML = locais
+      .map((l) => {
+        const id = Number(l.id);
+        const saldo = Number(l.saldo || 0);
+        const text = escapeHtml(l.text || `Local ${id}`);
+        const checked = CART.has(id) ? 'checked' : '';
+        const val = CART.get(id)?.qty ?? 0;
+        const okTag = saldo > 0 ? '<span class="badge bg-success">OK</span>' : '<span class="badge bg-secondary">0</span>';
 
-      return `
-        <div class="list-group-item loc-row d-flex align-items-center justify-content-between" data-id="${id}" data-saldo="${saldo}">
-          <div class="d-flex align-items-center gap-2">
-            <input class="form-check-input ck-loc" type="checkbox" ${checked} />
-            <div>
-              <div class="fw-semibold">${text}</div>
-              <small class="text-muted">Saldo: ${saldo}</small>
+        return `
+          <div class="list-group-item loc-row d-flex align-items-center justify-content-between" data-id="${id}" data-saldo="${saldo}">
+            <div class="d-flex align-items-center gap-2">
+              <input class="form-check-input ck-loc" type="checkbox" ${checked} />
+              <div>
+                <div class="fw-semibold">${text}</div>
+                <small class="text-muted">Saldo: ${saldo}</small>
+              </div>
+            </div>
+            <div class="d-flex align-items-center gap-2">
+              ${okTag}
+              <button type="button" class="btn btn-sm btn-outline-secondary btn-dec" title="Diminuir">−</button>
+              <input type="number" class="form-control form-control-sm qty" min="0" step="0.0001" value="${val}" style="width:90px">
+              <button type="button" class="btn btn-sm btn-outline-secondary btn-inc" title="Aumentar">+</button>
             </div>
           </div>
-          <div class="d-flex align-items-center gap-2">
-            ${okTag}
-            <button type="button" class="btn btn-sm btn-outline-secondary btn-dec" title="Diminuir">−</button>
-            <input type="number" class="form-control form-control-sm qty" min="0" step="0.0001" value="${val}" style="width:90px">
-            <button type="button" class="btn btn-sm btn-outline-secondary btn-inc" title="Aumentar">+</button>
-          </div>
-        </div>
-      `;
-    }).join('');
+        `;
+      })
+      .join('');
 
-    $$('.loc-row', box).forEach(row => {
+    $$('.loc-row', box).forEach((row) => {
       const id = Number(row.dataset.id);
       const saldo = Number(row.dataset.saldo || '0');
       const ck = $('.ck-loc', row);
@@ -443,32 +790,28 @@
       const btnDec = $('.btn-dec', row);
 
       function sync(emitUpdate = true) {
-        const v = Math.max(0, Number(qty.value || '0'));
+        const vRaw = Number(qty.value || '0');
+        const v = vRaw < 0 ? 0 : vRaw > saldo ? saldo : vRaw;
         qty.value = String(v);
+
+        const label = row.querySelector('.fw-semibold')?.textContent || `Local ${id}`;
+
         if (v > 0) {
           ck.checked = true;
-          CART.set(id, { id, text: row.querySelector('.fw-semibold')?.textContent || `Local ${id}`, saldo, qty: v });
+          CART.set(id, { id, text: label, saldo, qty: v });
         } else {
           if (!ck.checked) CART.delete(id);
-          else CART.set(id, { id, text: row.querySelector('.fw-semibold')?.textContent || `Local ${id}`, saldo, qty: v });
+          else CART.set(id, { id, text: label, saldo, qty: v });
         }
         if (emitUpdate) updateIndisponivel();
       }
 
       ck.addEventListener('change', () => {
-        if (ck.checked && Number(qty.value || '0') === 0) {
-          qty.value = '1';
-        }
+        if (ck.checked && Number(qty.value || '0') === 0) qty.value = '1';
         sync(true);
       });
 
-      qty.addEventListener('input', () => {
-        let v = Number(qty.value || '0');
-        if (v > saldo) v = saldo;
-        if (v < 0) v = 0;
-        qty.value = String(v);
-        sync(true);
-      });
+      qty.addEventListener('input', () => sync(true));
 
       btnInc.addEventListener('click', () => {
         let v = Number(qty.value || '0');
@@ -488,8 +831,108 @@
     updateIndisponivel();
   }
 
-  // ====== carregar saldo + locais ======
+  // ====== UI de NOTEIROS ======
+  function renderNoteirosUI(noteiros) {
+    const box = $('#box_noteiros');
+    const list = $('#noteiros_list');
+    if (!box || !list) return;
+
+    if (!Array.isArray(noteiros) || !noteiros.length) {
+      clearNoteirosUI();
+      return;
+    }
+
+    NOTEIROS_CACHE = noteiros;
+    clearLocaisUI();
+    box.style.display = '';
+
+    list.innerHTML =
+      noteiros
+        .map((n) => {
+          const id = String(n.id || n.id_noteiro || n.value || n.noteiro_id || n.identificador);
+          const isUsed = USED_NOTEIROS.has(id);
+
+          // ✅ usado: NÃO marca como checked (pra não confundir), só desabilita
+          const usedAttr = isUsed ? 'data-used="1"' : '';
+          const checkedAttr = ''; // <-- mudou
+          const disabledAttr = isUsed ? 'disabled' : '';
+
+          const label = escapeHtml(n.label || n.text || id);
+          const localNome = escapeHtml(n.local_nome || n.local || n.rua || '');
+          const usedBadge = isUsed ? '<span class="badge bg-secondary ms-2">Em uso</span>' : '';
+
+          const searchText = [id, n.label || n.text || '', n.local_nome || n.local || n.rua || '']
+            .filter(Boolean)
+            .join(' ')
+            .toLowerCase();
+
+          return `
+            <label class="list-group-item d-flex align-items-center gap-2 noteiro-row" data-search="${escapeHtml(searchText)}">
+              <input type="checkbox" class="form-check-input ck-noteiro"
+                     data-id="${escapeHtml(id)}" ${usedAttr} ${checkedAttr} ${disabledAttr}>
+              <div>
+                <div>${label} ${usedBadge}</div>
+                ${localNome ? `<small class="text-muted">${localNome}</small>` : ''}
+              </div>
+            </label>
+          `;
+        })
+        .join('') +
+      `
+        <div id="noteiros_empty" class="list-group-item text-muted small d-none">
+          Nenhum ID corresponde ao filtro.
+        </div>
+      `;
+
+    $$('.ck-noteiro', list).forEach((ck) => {
+      if (ck.dataset.used === '1') return;
+      ck.addEventListener('change', updateIndisponivel);
+    });
+
+    updateIndisponivel();
+  }
+
+  function applyNoteirosFilter() {
+    const input = $('#busca_noteiro');
+    if (!input) return;
+
+    const term = input.value.trim().toLowerCase();
+    const list = $('#noteiros_list');
+    if (!list) return;
+
+    const items = $$('.noteiro-row', list);
+    const emptyMsg = $('#noteiros_empty');
+
+    if (!term) {
+      items.forEach((row) => row.classList.remove('d-none'));
+      if (emptyMsg) emptyMsg.classList.add('d-none');
+      return;
+    }
+
+    let visiveis = 0;
+    items.forEach((row) => {
+      const search = (row.dataset.search || '').toLowerCase();
+      if (!search || search.includes(term)) {
+        row.classList.remove('d-none');
+        visiveis++;
+      } else {
+        row.classList.add('d-none');
+      }
+    });
+
+    if (emptyMsg) emptyMsg.classList.toggle('d-none', visiveis > 0);
+  }
+
+  function bindBuscaNoteiros() {
+    const input = $('#busca_noteiro');
+    if (!input) return;
+    input.addEventListener('input', applyNoteirosFilter);
+  }
+
+  // ====== carregar saldo + locais + noteiros ======
   async function carregarSaldoProduto(produtoId, skuOpt) {
+    if (!R.produtoDisponivel) return 0;
+
     try {
       const url = new URL(R.produtoDisponivel, window.location.origin);
       if (produtoId) url.searchParams.set('produto_id', produtoId);
@@ -497,35 +940,66 @@
 
       const dep = getDepositoId();
       const gal = getGalpaoId();
-      const loc = getLocalId();
+
       if (dep) url.searchParams.set('deposito_id', String(dep));
       if (gal) url.searchParams.set('galpao_id', String(gal));
-      if (loc) url.searchParams.set('local_id', String(loc));
       url.searchParams.set('include_locais', '1');
 
       const resp = await guardedFetch(url.toString(), { method: 'GET' });
-      const j = await resp.json();
+      const j = await resp.json().catch(() => ({}));
       if (!resp.ok || j?.ok === false) throw new Error(j?.error || 'Falha ao obter saldo.');
 
-      saldoAtual = Number(j.saldo_disponivel || 0);
+      saldoAtual = Number(j.saldo_disponivel || j.saldo || 0);
       updateSaldoVisual(saldoAtual);
-      $('#preview_prod') && ($('#preview_prod').hidden = false);
+      if ($('#preview_prod')) $('#preview_prod').hidden = false;
       ensureIndispPreview();
 
-      ensureLocaisUI();
-      const locais = Array.isArray(j.locais)
-        ? j.locais.map(l => ({ id: l.id, text: l.text, saldo: Number(l.saldo || 0) }))
-        : [];
+      const rawNoteiros = Array.isArray(j.noteiros)
+        ? j.noteiros
+        : Array.isArray(j.data_noteiros)
+          ? j.data_noteiros
+          : [];
 
-      const keep = new Map();
-      locais.forEach(l => {
-        const prev = CART.get(Number(l.id));
-        keep.set(Number(l.id), { id: Number(l.id), text: l.text, saldo: l.saldo, qty: prev ? prev.qty : 0 });
-      });
-      CART.clear();
-      keep.forEach(v => { if (v.qty > 0) CART.set(v.id, v); });
+      const noteiros = rawNoteiros.map((n) => ({
+        id: n.id_noteiro || n.id || n.value || n.noteiro_id || n.identificador,
+        label:
+          n.label || n.text || n.descricao || n.id_noteiro || `ID ${n.id_noteiro || n.id}`,
+        local_nome: n.local_nome || n.local || n.rua || '',
+      }));
 
-      renderLocaisList(locais);
+      if (noteiros.length) {
+        NOTEIROS_CACHE = noteiros;
+        renderNoteirosUI(noteiros);
+      } else {
+        clearNoteirosUI();
+
+        const locais = Array.isArray(j.locais)
+          ? j.locais.map((l) => ({
+              id: l.id,
+              text: l.text,
+              saldo: Number(l.saldo || 0),
+            }))
+          : [];
+
+        const keep = new Map();
+        locais.forEach((l) => {
+          const pid = Number(l.id);
+          const prev = CART.get(pid);
+          keep.set(pid, {
+            id: pid,
+            text: l.text,
+            saldo: l.saldo,
+            qty: prev ? prev.qty : 0,
+          });
+        });
+        CART.clear();
+        keep.forEach((v) => {
+          if (v.qty > 0) CART.set(v.id, v);
+        });
+
+        renderLocaisList(locais);
+      }
+
       updateIndisponivel();
       return saldoAtual;
     } catch (e) {
@@ -533,8 +1007,8 @@
       updateSaldoVisual(0);
       ensureIndispPreview();
       updateIndisponivel();
-      const ui = $('#box_locais');
-      if (ui) ui.remove();
+      clearLocaisUI();
+      clearNoteirosUI();
       console.warn(e);
       return 0;
     }
@@ -543,6 +1017,10 @@
   // ====== Busca de produtos ======
   function ensureSuggestBox() {
     if (suggestBox) return suggestBox;
+
+    const input = $('#busca_prod');
+    if (!input || !input.parentElement) return null;
+
     suggestBox = document.createElement('div');
     suggestBox.className = 'list-group';
     suggestBox.style.position = 'absolute';
@@ -551,15 +1029,22 @@
     suggestBox.style.maxHeight = '220px';
     suggestBox.style.overflowY = 'auto';
     suggestBox.hidden = true;
-    const input = $('#busca_prod');
+
     input.parentElement.style.position = 'relative';
     input.parentElement.appendChild(suggestBox);
 
-    function closeBox() { suggestBox.hidden = true; }
+    function closeBox() {
+      if (suggestBox) suggestBox.hidden = true;
+    }
+
     document.addEventListener('click', (e) => {
+      if (!suggestBox) return;
       if (!suggestBox.contains(e.target) && e.target !== input) closeBox();
     });
-    input.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeBox(); });
+
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeBox();
+    });
 
     return suggestBox;
   }
@@ -567,33 +1052,49 @@
   function bindBuscaProduto() {
     const input = $('#busca_prod');
     if (!input || !R.produtosSelect2 || !R.produtoDisponivel) return;
+
     const box = ensureSuggestBox();
+    if (!box) return;
 
     input.addEventListener('input', () => {
       const q = input.value.trim();
-      if (q.length < BUSCA_MIN) { box.hidden = true; return; }
+      if (q.length < BUSCA_MIN) {
+        box.hidden = true;
+        return;
+      }
       if (q === lastQuery) return;
+
       lastQuery = q;
       clearTimeout(debounceTimer);
+
       debounceTimer = setTimeout(async () => {
         try {
           const url = new URL(R.produtosSelect2, window.location.origin);
           url.searchParams.set('q', q);
           url.searchParams.set('page', '1');
+
           const resp = await fetch(url, { headers: { Accept: 'application/json' } });
-          const j = await resp.json();
+          const j = await resp.json().catch(() => ({}));
           const items = Array.isArray(j?.results) ? j.results : [];
+
           if (!items.length) {
-            box.innerHTML = `<div class="list-group-item text-muted">Nenhum produto encontrado.</div>`;
+            box.innerHTML = '<div class="list-group-item text-muted">Nenhum produto encontrado.</div>';
             box.hidden = false;
             return;
           }
-          box.innerHTML = items.map((it) => `
-            <button type="button" class="list-group-item list-group-item-action"
-                    data-id="${it.id}" data-text="${String(it.text).replace(/"/g,'&quot;')}">
-              ${it.text}
-            </button>
-          `).join('');
+
+          box.innerHTML = items
+            .map((it) => {
+              const safeText = escapeHtml(String(it.text || ''));
+              return `
+                <button type="button" class="list-group-item list-group-item-action"
+                        data-id="${Number(it.id || 0)}" data-text="${safeText}">
+                  ${safeText}
+                </button>
+              `;
+            })
+            .join('');
+
           box.hidden = false;
 
           $$('.list-group-item', box).forEach((btn) => {
@@ -604,10 +1105,14 @@
               const skuMaybe = firstToken.trim();
 
               selectedProduto = { id, sku: skuMaybe, text };
-              $('#produto_id') && ($('#produto_id').value = String(id));
-              $('#produto_sku') && ($('#produto_sku').value = skuMaybe || '');
-              $('#prev_sku') && ($('#prev_sku').textContent = skuMaybe || '-');
-              $('#prev_nome') && ($('#prev_nome').textContent = text.replace(/^([^-\s]+)\s*-\s*/, '') || text);
+
+              if ($('#produto_id')) $('#produto_id').value = String(id);
+              if ($('#produto_sku')) $('#produto_sku').value = skuMaybe || '';
+              if ($('#prev_sku')) $('#prev_sku').textContent = skuMaybe || '-';
+              if ($('#prev_nome')) {
+                const nome = text.replace(/^([^-\s]+)\s*-\s*/, '') || text;
+                $('#prev_nome').textContent = nome;
+              }
 
               input.value = text;
               box.hidden = true;
@@ -616,7 +1121,7 @@
             });
           });
         } catch {
-          box.innerHTML = `<div class="list-group-item text-danger">Erro ao buscar.</div>`;
+          box.innerHTML = '<div class="list-group-item text-danger">Erro ao buscar.</div>';
           box.hidden = false;
         }
       }, 300);
@@ -630,23 +1135,35 @@
     });
   }
 
-  // ====== Cascata Depósito → Galpão → Local (opcional) ======
+  // ====== Cascata Depósito → Galpão → Local ======
   async function carregarGalpoes(depositoId) {
     const sel = $('#galp_id');
     const selLoc = $('#loc_id');
     if (!sel || !R.galpoesByDeposito) return;
+
     sel.innerHTML = '<option value="">Carregando…</option>';
-    selLoc && (selLoc.innerHTML = '<option value="">—</option>');
+    if (selLoc) selLoc.innerHTML = '<option value="">—</option>';
+
     try {
       const url = R.galpoesByDeposito.replace('__ID__', String(depositoId || 0));
       const resp = await guardedFetch(url, { method: 'GET' });
-      const j = await resp.json();
+      const j = await resp.json().catch(() => ({}));
       const list = Array.isArray(j?.results) ? j.results : [];
+
       if (!list.length) {
         sel.innerHTML = '<option value="">—</option>';
         return;
       }
-      sel.innerHTML = list.map(g => `<option value="${g.id}">${g.text}</option>`).join('');
+
+      sel.innerHTML = list.map((g) => `<option value="${g.id}">${escapeHtml(g.text)}</option>`).join('');
+
+      const current =
+        sel.dataset.selected ||
+        (R.galpaoId ? String(R.galpaoId) : '') ||
+        sel.value;
+
+      if (current) sel.value = current;
+
       const first = Number(sel.value || list[0].id || 0);
       if (first) await carregarLocais(first);
     } catch {
@@ -657,17 +1174,24 @@
   async function carregarLocais(galpaoId) {
     const sel = $('#loc_id');
     if (!sel || !R.locaisByGalpao) return;
+
     sel.innerHTML = '<option value="">Carregando…</option>';
+
     try {
       const url = R.locaisByGalpao.replace('__ID__', String(galpaoId || 0));
       const resp = await guardedFetch(url, { method: 'GET' });
-      const j = await resp.json();
+      const j = await resp.json().catch(() => ({}));
       const list = Array.isArray(j?.results) ? j.results : [];
+
       if (!list.length) {
         sel.innerHTML = '<option value="">—</option>';
         return;
       }
-      sel.innerHTML = list.map(l => `<option value="${l.id}">${l.text}</option>`).join('');
+
+      sel.innerHTML = list.map((l) => `<option value="${l.id}">${escapeHtml(l.text)}</option>`).join('');
+
+      const current = sel.dataset.selected || sel.value;
+      if (current) sel.value = current;
     } catch {
       sel.innerHTML = '<option value="">—</option>';
     }
@@ -678,38 +1202,72 @@
     const gal = $('#galp_id');
     const loc = $('#loc_id');
 
-    if (dep) dep.addEventListener('change', async () => {
-      await carregarGalpoes(getDepositoId());
-      if (selectedProduto) await carregarSaldoProduto(selectedProduto.id, selectedProduto.sku);
-      updateIndisponivel();
-    });
-    if (gal) gal.addEventListener('change', async () => {
-      await carregarLocais(getGalpaoId());
-      if (selectedProduto) await carregarSaldoProduto(selectedProduto.id, selectedProduto.sku);
-      updateIndisponivel();
-    });
-    if (loc) loc.addEventListener('change', async () => {
-      if (selectedProduto) await carregarSaldoProduto(selectedProduto.id, selectedProduto.sku);
-      updateIndisponivel();
-    });
+    if (dep)
+      dep.addEventListener('change', async () => {
+        const val = Number(dep.value || getDepositoId());
+        await carregarGalpoes(val);
+        if (selectedProduto) await carregarSaldoProduto(selectedProduto.id, selectedProduto.sku);
+        updateIndisponivel();
+      });
+
+    if (gal)
+      gal.addEventListener('change', async () => {
+        const val = Number(gal.value || getGalpaoId());
+        await carregarLocais(val);
+        if (selectedProduto) await carregarSaldoProduto(selectedProduto.id, selectedProduto.sku);
+        updateIndisponivel();
+      });
+
+    if (loc)
+      loc.addEventListener('change', async () => {
+        if (selectedProduto) await carregarSaldoProduto(selectedProduto.id, selectedProduto.sku);
+        updateIndisponivel();
+      });
   }
 
   // ====== Botão "Adicionar selecionados" ======
   function bindAdicionarSelecionados() {
     const btn = $('#btn-add-selecionados');
-    if (!btn) return;
+    if (!btn || !R.itemAdd) return;
 
     btn.addEventListener('click', async () => {
-      if (!IS_TECH) { alert('Somente técnicos podem adicionar materiais.'); return; }
-      if (!selectedProduto?.id) { alert('Selecione um produto primeiro.'); return; }
+      if (!IS_TECH) {
+        alert('Somente técnicos podem adicionar materiais.');
+        return;
+      }
+      if (!selectedProduto?.id) {
+        alert('Selecione um produto primeiro.');
+        return;
+      }
 
-      const itens = Array.from(CART.values())
-        .filter(x => Number(x.qty) > 0)
-        .map(x => ({ local_id: Number(x.id), qtd: Number(x.qty) }));
+      const tipo = ($('#tipo_lanc')?.value || 'S').toUpperCase();
+      const depId = getDepositoId();
+      const galId = getGalpaoId();
+      const autoriza = $('#autoriza')?.checked ? 1 : 0;
+      const observacao = ($('input[name="observacao"]')?.value || '').trim();
 
-      if (!itens.length) { alert('Selecione alguma quantidade em pelo menos um local.'); return; }
+      const ckNoteiros = $$('.ck-noteiro:checked:not([data-used="1"])');
+      const noteirosSelecionados = ckNoteiros.map((ck) => String(ck.dataset.id || '').trim());
 
-      for (const it of itens) {
+      const itensLocaisCarrinho = Array.from(CART.values())
+        .filter((x) => Number(x.qty) > 0)
+        .map((x) => ({ local_id: Number(x.id), qtd: Number(x.qty) }));
+
+      if (!noteirosSelecionados.length && !itensLocaisCarrinho.length) {
+        alert('Selecione algum ID único ou quantidade em pelo menos um local.');
+        return;
+      }
+
+      const totalSelecionado =
+        noteirosSelecionados.length +
+        itensLocaisCarrinho.reduce((acc, it) => acc + (it.qtd || 0), 0);
+
+      if (tipo === 'S' && totalSelecionado > (saldoAtual || 0)) {
+        alert(`Quantidade solicitada (${totalSelecionado}) excede o saldo disponível (${saldoAtual}).`);
+        return;
+      }
+
+      for (const it of itensLocaisCarrinho) {
         const ref = CART.get(it.local_id);
         if (ref && it.qtd > (Number(ref.saldo) || 0)) {
           alert(`Quantidade no local ${it.local_id} excede o saldo (${ref.saldo}).`);
@@ -720,12 +1278,13 @@
       const payload = {
         produto_id: selectedProduto.id,
         sku: selectedProduto.sku || undefined,
-        tipo: ($('#tipo_lanc')?.value || 'S').toUpperCase(),
-        deposito_id: getDepositoId(),
-        galpao_id: getGalpaoId(),
-        autoriza: $('#autoriza')?.checked ? 1 : 0,
-        observacao: ($('input[name="observacao"]')?.value || '').trim(),
-        locais: itens
+        tipo,
+        deposito_id: depId,
+        galpao_id: galId,
+        autoriza,
+        observacao,
+        locais: itensLocaisCarrinho,
+        noteiros: noteirosSelecionados,
       };
 
       const oldHTML = btn.innerHTML;
@@ -735,18 +1294,24 @@
       try {
         const resp = await guardedFetch(R.itemAdd, {
           method: 'POST',
-          body: JSON.stringify(payload)
+          body: JSON.stringify(payload),
         });
         const j = await resp.json().catch(() => null);
         if (!resp.ok || j?.ok === false) throw new Error(j?.error || j?.message || 'Falha ao adicionar materiais.');
 
-        alert(`Itens adicionados: ${Array.isArray(j?.itens) ? j.itens.length : itens.length}`);
+        noteirosSelecionados.forEach((id) => USED_NOTEIROS.add(String(id)));
+
+        alert(`Itens adicionados: ${Array.isArray(j?.itens) ? j.itens.length : totalSelecionado}`);
+
         await loadItens();
         if (selectedProduto) await carregarSaldoProduto(selectedProduto.id, selectedProduto.sku);
 
+        if (NOTEIROS_CACHE.length) renderNoteirosUI(NOTEIROS_CACHE);
+
         CART.clear();
-        $$('#lista_locais_saldo .loc-row input.qty').forEach(inp => inp.value = '0');
-        $$('#lista_locais_saldo .loc-row .ck-loc').forEach(ck => (ck.checked = false));
+        $$('#lista_locais_saldo .loc-row input.qty').forEach((inp) => (inp.value = '0'));
+        $$('#lista_locais_saldo .loc-row .ck-loc').forEach((ck) => (ck.checked = false));
+
         updateIndisponivel();
       } catch (e) {
         alert(e.message || 'Erro ao adicionar materiais.');
@@ -757,25 +1322,23 @@
     });
   }
 
-  // ====== Fallback (submit do form) ======
+  // ====== Fallback submit do form ======
   function bindAddItem() {
     const form = $('#frm-item');
-    if (!form) return;
+    if (!form || !R.itemAdd) return;
 
     function validaQtdVSSaldoFallback() {
       const tipo = $('#tipo_lanc')?.value || 'S';
-      const qtd  = Number($('#qtd_lanc')?.value || '0');
       const totalCarrinho = Array.from(CART.values()).reduce((acc, it) => acc + (Number(it.qty) || 0), 0);
-      const efetivo = totalCarrinho > 0 ? totalCarrinho : qtd;
-      if (tipo === 'S' && selectedProduto && efetivo > saldoAtual + 1e-9) {
-        alert(`Quantidade solicitada (${efetivo}) excede o disponível (${saldoAtual}) no Depósito ${getDepositoId()}.`);
+      if (tipo === 'S' && selectedProduto && totalCarrinho > saldoAtual + 1e-9) {
+        alert(`Quantidade solicitada (${totalCarrinho}) excede o disponível (${saldoAtual}) no Depósito ${getDepositoId()}.`);
         return false;
       }
       return true;
     }
 
     function exigeLocalParaSaidaFallback() {
-      const temCarrinho = Array.from(CART.values()).some(x => Number(x.qty) > 0);
+      const temCarrinho = Array.from(CART.values()).some((x) => Number(x.qty) > 0);
       if (temCarrinho) return true;
       const tipo = $('#tipo_lanc')?.value || 'S';
       if (tipo !== 'S') return true;
@@ -787,7 +1350,7 @@
       return true;
     }
 
-    $('#tipo_lanc')?.addEventListener('change', () => { updateIndisponivel(); });
+    $('#tipo_lanc')?.addEventListener('change', updateIndisponivel);
     $('#qtd_lanc')?.addEventListener('input', updateIndisponivel);
     $('#dep_id')?.addEventListener('change', updateIndisponivel);
     $('#galp_id')?.addEventListener('change', updateIndisponivel);
@@ -795,8 +1358,15 @@
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
-      if (!IS_TECH) { alert('Somente técnicos podem adicionar materiais.'); return; }
-      if (!selectedProduto?.id) { alert('Selecione um produto na busca antes de lançar.'); return; }
+
+      if (!IS_TECH) {
+        alert('Somente técnicos podem adicionar materiais.');
+        return;
+      }
+      if (!selectedProduto?.id) {
+        alert('Selecione um produto na busca antes de lançar.');
+        return;
+      }
       if (!validaQtdVSSaldoFallback() || !exigeLocalParaSaidaFallback()) return;
 
       const tipo = ($('#tipo_lanc')?.value || 'S').toUpperCase();
@@ -812,14 +1382,20 @@
       if (loc) fd.set('local_id', String(loc));
 
       try {
-        const resp = await guardedFetch(R.itemAdd, { method: 'POST', body: fd }, () => {
-          disableAll([form.querySelector('button[type="submit"]')]);
-          form.querySelectorAll('input,select,textarea').forEach((el) => (el.disabled = true));
-        });
+        const resp = await guardedFetch(
+          R.itemAdd,
+          { method: 'POST', body: fd },
+          () => {
+            disableAll([form.querySelector('button[type="submit"]')]);
+            form.querySelectorAll('input,select,textarea').forEach((el) => (el.disabled = true));
+          },
+        );
         const j = await resp.json().catch(() => null);
         if (!resp.ok || j?.ok === false) throw new Error(j?.error || j?.message || 'Falha ao adicionar item.');
+
         form.reset();
-        $('#busca_prod') && $('#busca_prod').focus();
+        if ($('#busca_prod')) $('#busca_prod').focus();
+
         await loadItens();
         if (selectedProduto) await carregarSaldoProduto(selectedProduto.id, selectedProduto.sku);
         updateIndisponivel();
@@ -833,29 +1409,41 @@
   function bindLancarEstoque() {
     const btn = $('#btn-lancar-estoque');
     if (!btn || !R.itemLancar) return;
-    btn.addEventListener('click', async () => {
-      if (!IS_TECH) { alert('Somente técnicos podem lançar no estoque.'); return; }
 
-      let ids = $$('.ck-item:checked').map(el => Number(el.dataset.id));
-      if (!ids.length) {
-        ids = ITEMS_CACHE.filter(x => !x.lancamento_id && String(x.autoriza) === '1').map(x => Number(x.id));
+    btn.addEventListener('click', async () => {
+      if (!IS_TECH) {
+        alert('Somente técnicos podem lançar no estoque.');
+        return;
       }
-      if (!ids.length) { alert('Nenhum item pendente/autorizado para lançar.'); return; }
+
+      let ids = $$('.ck-item:checked').map((el) => Number(el.dataset.id));
+      if (!ids.length) {
+        ids = ITEMS_CACHE.filter((x) => !x.lancamento_id && String(x.autoriza) === '1').map((x) => Number(x.id));
+      }
+      if (!ids.length) {
+        alert('Nenhum item pendente/autorizado para lançar.');
+        return;
+      }
       if (!confirm(`Lançar no estoque ${ids.length} item(ns)?`)) return;
 
       const fd = new FormData();
-      ids.forEach(id => fd.append('item_ids[]', id));
+      ids.forEach((id) => fd.append('item_ids[]', id));
 
       try {
         const resp = await guardedFetch(R.itemLancar, { method: 'POST', body: fd });
         const j = await resp.json().catch(() => null);
-        if (!resp.ok || j?.ok === false) {
-          const msg = j?.error || j?.message || 'Falha ao lançar no estoque.';
-          throw new Error(msg);
-        }
-        const okCount  = Array.isArray(j?.lançados) ? j.lançados.length : (Array.isArray(j?.lancados) ? j.lancados.length : 0);
+        if (!resp.ok || j?.ok === false) throw new Error(j?.error || j?.message || 'Falha ao lançar no estoque.');
+
+        const lancadosArr = Array.isArray(j?.lancados)
+          ? j.lancados
+          : Array.isArray(j?.['lançados'])
+            ? j['lançados']
+            : [];
+        const okCount = lancadosArr.length;
         const errCount = Array.isArray(j?.erros) ? j.erros.length : 0;
+
         alert(`Lançados: ${okCount}` + (errCount ? ` | Erros: ${errCount}` : ''));
+
         await loadItens();
         if (selectedProduto) await carregarSaldoProduto(selectedProduto.id, selectedProduto.sku);
       } catch (e) {
@@ -867,7 +1455,8 @@
   // ====== ANEXOS ======
   async function loadAnexos() {
     const ul = $('#lista-anexos');
-    if (!ul) return;
+    if (!ul || !R.anexos) return;
+
     ul.innerHTML = '<li class="list-group-item text-muted text-center">Carregando…</li>';
 
     try {
@@ -881,27 +1470,32 @@
         return;
       }
 
-      const html = rows.map(a => {
-        const tipo = (a.tipo || 'ARQ').toString().toUpperCase();
-        const desc = a.descricao || 'Sem descrição';
-        let arq  = (a.arquivo || '').toString().trim();
-        if (arq) arq = arq.replace(/^public\//, 'storage/').replace(/^\/+/, '');
-        const href = arq ? `/<span class="__fix__"></span>${arq}`.replace('/<span class="__fix__"></span>', '/') : '';
+      ul.innerHTML = rows
+        .map((a) => {
+          const tipo = escapeHtml((a.tipo || 'ARQ').toString().toUpperCase());
+          const desc = escapeHtml(a.descricao || 'Sem descrição');
+          let arq = (a.arquivo || '').toString().trim();
+          if (arq) arq = arq.replace(/^public\//, 'storage/').replace(/^\/+/, '');
+          const href = arq ? `/${arq}` : '';
+          const dt = fmtDT(a.created_at);
 
-        return `
-          <li class="list-group-item d-flex justify-content-between align-items-center">
-            <div>
-              <div><strong>${tipo}</strong> — ${desc}</div>
-              <small class="text-muted">${fmtDT(a.created_at)}</small>
-            </div>
-            ${arq ? `<a class="btn btn-sm btn-outline-secondary" href="${href}" target="_blank" rel="noopener">
+          return `
+            <li class="list-group-item d-flex justify-content-between align-items-center">
+              <div>
+                <div><strong>${tipo}</strong> — ${desc}</div>
+                <small class="text-muted">${dt}</small>
+              </div>
+              ${
+                arq
+                  ? `<a class="btn btn-sm btn-outline-secondary" href="${href}" target="_blank" rel="noopener">
                        <i class="fa fa-download"></i> Abrir
-                     </a>` : ''}
-          </li>
-        `;
-      }).join('');
-
-      ul.innerHTML = html;
+                     </a>`
+                  : ''
+              }
+            </li>
+          `;
+        })
+        .join('');
     } catch (e) {
       console.error('[ANEXOS] erro:', e);
       ul.innerHTML = '<li class="list-group-item text-danger text-center">Erro ao carregar.</li>';
@@ -910,18 +1504,30 @@
 
   function bindAddAnexo() {
     const form = $('#frm-anexo');
-    if (!form) return;
+    if (!form || !R.anexar) return;
+
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
-      if (!IS_TECH) { alert('Somente técnicos podem anexar arquivos.'); return; }
+
+      if (!IS_TECH) {
+        alert('Somente técnicos podem anexar arquivos.');
+        return;
+      }
+
       const fd = new FormData(form);
+
       try {
-        const resp = await guardedFetch(R.anexar, { method: 'POST', body: fd }, () => {
-          disableAll([form.querySelector('button[type="submit"]')]);
-          form.querySelectorAll('input,select').forEach((el) => (el.disabled = true));
-        });
+        const resp = await guardedFetch(
+          R.anexar,
+          { method: 'POST', body: fd },
+          () => {
+            disableAll([form.querySelector('button[type="submit"]')]);
+            form.querySelectorAll('input,select').forEach((el) => (el.disabled = true));
+          },
+        );
         const j = await resp.json().catch(() => null);
         if (!resp.ok || j?.ok === false) throw new Error(j?.error || j?.message || 'Falha ao anexar.');
+
         form.reset();
         await loadAnexos();
       } catch (err) {
@@ -930,7 +1536,7 @@
     });
   }
 
-  // ====== GERAR OS (com impressão imediata) ======
+  // ====== GERAR OS ======
   function bindGerarOS() {
     const btn = document.querySelector('.js-gerar-os');
     if (!btn || !R.gerarOS) return;
@@ -938,7 +1544,10 @@
     const osActions = document.getElementById('os-actions');
 
     btn.addEventListener('click', async () => {
-      if (!IS_TECH) { alert('Somente técnicos podem gerar OS.'); return; }
+      if (!IS_TECH) {
+        alert('Somente técnicos podem gerar OS.');
+        return;
+      }
 
       const obs = prompt('Observação para a OS (opcional):') || '';
       const fd = new FormData();
@@ -949,56 +1558,47 @@
       btn.innerHTML = '<i class="fa fa-spinner fa-spin"></i> Gerando...';
 
       try {
-        const resp = await guardedFetch(R.gerarOS, { method: 'POST', body: fd }, () => { btn.disabled = true; });
+        const resp = await guardedFetch(R.gerarOS, { method: 'POST', body: fd }, () => (btn.disabled = true));
         const j = await resp.json().catch(() => null);
         if (!resp.ok || j?.ok === false) throw new Error(j?.error || j?.message || 'Falha ao gerar OS.');
 
-        // Atualiza status visual
-        const statusTxt = 'convertido';
-        const badge = document.getElementById('show-status');
-        const resumo = document.getElementById('resumo-status');
-        if (badge)  badge.textContent  = statusTxt.replaceAll('_', ' ');
-        if (resumo) resumo.textContent = statusTxt.replaceAll('_', ' ');
-
-        // Mostra info
         const osInfo = document.getElementById('os-info');
         if (osInfo) {
           osInfo.style.display = '';
           osInfo.innerHTML = j.already
-            ? `<span class="text-warning"><i class="fa fa-info-circle"></i> OS já existia.</span> ${j.os_numero ? `Nº <strong>${j.os_numero}</strong>` : ''}`
-            : `<span class="text-success"><i class="fa fa-check-circle"></i> OS gerada!</span> ${j.os_numero ? `Nº <strong>${j.os_numero}</strong>` : ''}`;
+            ? `<span class="text-warning"><i class="fa fa-info-circle"></i> OS já existia.</span> ${
+                j.os_numero ? `Nº <strong>${escapeHtml(j.os_numero)}</strong>` : ''
+              }`
+            : `<span class="text-success"><i class="fa fa-check-circle"></i> OS gerada!</span> ${
+                j.os_numero ? `Nº <strong>${escapeHtml(j.os_numero)}</strong>` : ''
+              }`;
         }
 
-        // URL de impressão: j.print_url OU template local (R.printTmpl + j.os_id)
         const printUrl =
           j.print_url ||
-          (R.printTmpl && j.os_id ? String(R.printTmpl).replace('__ID__', j.os_id) : '');
+          (R.ordemPrintTmpl && j.os_id ? String(R.ordemPrintTmpl).replace('__ID__', j.os_id) : '');
 
-        // Troca botão por "Imprimir OS"
         if (osActions && printUrl) {
           const btnPrint = document.createElement('a');
           btnPrint.className = 'btn btn-sm btn-outline-primary';
           btnPrint.href = printUrl;
           btnPrint.target = '_blank';
           btnPrint.rel = 'noopener';
-          btnPrint.innerHTML = `<i class="fa fa-print"></i> Imprimir OS ${j.os_numero ? `<span class="text-monospace">(${j.os_numero})</span>` : ''}`;
+          btnPrint.innerHTML = `<i class="fa fa-print"></i> Imprimir OS ${
+            j.os_numero ? `<span class="text-monospace">(${escapeHtml(j.os_numero)})</span>` : ''
+          }`;
+
           btn.replaceWith(btnPrint);
         } else {
-          // desabilita botão original para evitar duplicatas
           btn.classList.remove('btn-outline-warning');
           btn.classList.add('btn-outline-secondary');
           btn.innerHTML = j.os_numero
-            ? `<i class="fa fa-file-invoice"></i> OS gerada (${j.os_numero})`
+            ? `<i class="fa fa-file-invoice"></i> OS gerada (${escapeHtml(j.os_numero)})`
             : `<i class="fa fa-file-invoice"></i> OS gerada`;
           btn.disabled = true;
         }
 
-        // Abre a impressão automaticamente (quando houver URL)
-        if (printUrl) {
-          openOSPrint(printUrl);
-        } else {
-          alert('OS gerada, mas o link de impressão não foi informado.');
-        }
+        if (printUrl) openOSPrint(printUrl);
 
         alert(j.already ? 'Já havia uma OS para este chamado.' : 'OS gerada com sucesso!');
       } catch (e) {
@@ -1011,21 +1611,27 @@
 
   // ====== boot ======
   document.addEventListener('DOMContentLoaded', async () => {
+    const currentText = (($('#show-status')?.textContent || '').trim().toLowerCase()).replace(/\s+/g, '_');
+    if (currentText) setStatusUI(currentText);
+
     bindStatusButtons();
+    bootClienteDetalhes();
 
     if (typeof bindComentar === 'function') bindComentar();
     await loadComentarios();
 
     bindCascataLocalizacao();
-    const depIni = $('#dep_id') ? getDepositoId() : 4;
-    if ($('#dep_id') && depIni) {
-      await carregarGalpoes(depIni);
+
+    if ($('#dep_id') && R.galpoesByDeposito) {
+      const depIni = getDepositoId();
+      if (depIni) await carregarGalpoes(depIni);
     }
 
     bindBuscaProduto();
+    bindBuscaNoteiros();
 
     bindAdicionarSelecionados();
-    bindAddItem();               // fallback
+    bindAddItem();
     await loadItens();
     bindRemoverItem();
 
@@ -1034,7 +1640,6 @@
     bindAddAnexo();
     await loadAnexos();
 
-    // gerar OS + impressão
     bindGerarOS();
   });
 })();
