@@ -1,5 +1,10 @@
 {{-- resources\views\supplyChain\movimentacao\entrada_mercadoria\partials\create.blade.php --}}
-
+<style>
+.select2-container.select2 .selection {
+    display: block !important;
+    border: 1px solid #ECF3FA;
+}  
+</style>
 <div class="cm-card rel-card">
     <div class="d-flex align-items-start justify-content-between gap-3 flex-wrap">
         <div>

@@ -1,7 +1,7 @@
 # Dependências
 /vendor/
 /node_modules/
-
+/nbproject
 # Ambiente/segredos
 .env
 .env.*.backup
