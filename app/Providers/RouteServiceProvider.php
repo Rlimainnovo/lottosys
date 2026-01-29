@@ -10,7 +10,7 @@ class RouteServiceProvider extends ServiceProvider
     /**
      * Caminho para onde os usuários são redirecionados após o login.
      */
-    public const HOME = '/supplychain/index'; // ou '/admin/dashboard' se quiser
+    public const HOME = '/estoque'; // ou '/admin/dashboard' se quiser
 
     /**
      * Bootstrap de qualquer aplicação de serviços de roteamento.

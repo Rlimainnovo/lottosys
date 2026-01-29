@@ -51,7 +51,7 @@ class RelatoriosEstoqueController extends Controller
             ->orderBy('p.nome_descricao', 'asc')
             ->get();
 
-        return view('supplychain.relatorios.estoque_produto', [
+        return view('supplyChain.relatorios.estoque_produto', [
             'rows'   => $rows,
             'inicio' => $inicio,
             'isAjax' => $isAjax,
@@ -190,7 +190,7 @@ class RelatoriosEstoqueController extends Controller
             }
         }
 
-        return view('supplychain.relatorios.estoque_posicao', [
+        return view('supplyChain.relatorios.estoque_posicao', [
             'rows'                => $rows,
             'inicio'              => $inicio,
             'depositoId'          => $depositoId,
@@ -248,7 +248,7 @@ class RelatoriosEstoqueController extends Controller
             ->orderBy('le.id')
             ->get();
 
-        return view('supplychain.relatorios.movimentos_produto', [
+        return view('supplyChain.relatorios.movimentos_produto', [
             'rows'      => $rows,
             'inicio'    => $inicio,
             'produtoId' => $produtoId,
@@ -408,7 +408,7 @@ class RelatoriosEstoqueController extends Controller
             }
         }
 
-        return view('supplychain.relatorios.noteiros', [
+        return view('supplyChain.relatorios.noteiros', [
             'rows'                => $rows,
             'status'              => $status,
             'produtoId'           => $produtoId,

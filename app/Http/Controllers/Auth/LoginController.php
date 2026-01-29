@@ -14,7 +14,7 @@ class LoginController extends Controller
     /**
      * Para onde redirecionar após login.
      */
-    protected $redirectTo = '/supplychain/index';
+    protected $redirectTo = '/estoque';
 
     /**
      * Construtor.

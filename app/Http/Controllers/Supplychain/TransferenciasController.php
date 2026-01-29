@@ -27,6 +27,10 @@ class TransferenciasController extends Controller
     private int $depExcecao = 4;
     private int $galpExcecao = 9;
 
+    // ✅ views (ajuste aqui se o seu path for outro)
+    private string $viewFull    = 'supplyChain.movimentacao.transferencia.index';
+    private string $viewPartial = 'estoque.transferencias.partials.index';
+
     private function entraNosTotais(int $depositoId, int $galpaoId): bool
     {
         if (!in_array($depositoId, $this->depositosConsumo, true)) return true;
@@ -65,6 +69,13 @@ class TransferenciasController extends Controller
         ]);
     }
 
+    public function listarDepositos()
+    {
+        return response()->json(
+            DB::table($this->tblDepositos)->select('id', 'nome')->orderBy('nome')->get()
+        );
+    }
+
     public function galpoesPorDeposito(int $depositoId)
     {
         return response()->json(
@@ -86,11 +97,6 @@ class TransferenciasController extends Controller
                 ->orderBy('local')
                 ->get()
         );
-    }
-
-    public function listarDepositos()
-    {
-        return DB::table($this->tblDepositos)->select('id', 'nome')->orderBy('nome')->get();
     }
 
     public function enderecosPorDeposito(Request $request, $depositoId = null)
@@ -152,6 +158,7 @@ class TransferenciasController extends Controller
             ->where('pn.deposito_id', $depId)
             ->where('pn.galpao_id', $galpId)
             ->where('pn.local_id',  $localId)
+            // ✅ mantém compatível com o JS e com o STORE (que agora aceita os dois)
             ->whereIn('pn.status', ['em_estoque', 'disponivel'])
             ->when($q !== '', fn($w) => $w->where('pn.' . $this->colNoteiro, 'like', "%{$q}%"))
             ->orderBy('pn.' . $this->colNoteiro)
@@ -181,16 +188,17 @@ class TransferenciasController extends Controller
             ->orderBy('nome')
             ->get();
 
-        if (!($r->ajax() || $r->boolean('partial'))) {
-            return view('supplychain.movimentacao.transferencia.index', compact('depositos'));
+        if ($r->boolean('partial') || $r->ajax()) {
+            return response()->view($this->viewPartial, compact('depositos'));
         }
-        return response()->view('supplychain.movimentacao.transferencia.index', compact('depositos'));
+
+        return view($this->viewFull, compact('depositos'));
     }
 
     public function buscarProdutos(Request $r)
     {
         $q = trim((string)$r->get('q', ''));
-        if ($q === '') return [];
+        if ($q === '') return response()->json([]);
 
         $pi = DB::table($this->tblProdImgs . ' as pi')
             ->select('pi.produto_id', 'pi.caminho')
@@ -217,7 +225,7 @@ class TransferenciasController extends Controller
             return $p;
         });
 
-        return $rows;
+        return response()->json($rows);
     }
 
     public function noteirosSelect2(Request $r)
@@ -395,14 +403,14 @@ class TransferenciasController extends Controller
         );
 
         return response()->json([
-            'ok'                 => true,
-            'produto'            => $produto,
+            'ok'                   => true,
+            'produto'              => $produto,
             'tem_controle_noteiro' => (bool)$temControleNoteiro,
-            'resumo_enderecos'   => $rows,
-            'totais_gerais'      => $totaisGerais,
-            'totais_resumo'      => $totaisResumo,
-            'show_dep_hint'      => $showHint,
-            'filtros'            => [
+            'resumo_enderecos'     => $rows,
+            'totais_gerais'        => $totaisGerais,
+            'totais_resumo'        => $totaisResumo,
+            'show_dep_hint'        => $showHint,
+            'filtros'              => [
                 'noteiro_id' => $noteiroId ?: null,
                 'dt_ini'     => $dtIni ?: null,
                 'dt_fim'     => $dtFim ?: null,
@@ -450,7 +458,7 @@ class TransferenciasController extends Controller
             'obs'               => 'required|string|min:3|max:500',
             'data_movimento'    => 'nullable|string',
             'noteiro_ids'       => 'array',
-            'noteiro_ids.*'     => 'string'
+            'noteiro_ids.*'     => 'string',
         ], [
             'obs.required' => 'Informe o motivo da transferência.',
         ]);
@@ -531,13 +539,16 @@ class TransferenciasController extends Controller
                 if ((int)$pn->local_id !== (int)$localOrig) {
                     return response()->json(['ok' => false, 'message' => "O noteiro {$pn->id_noteiro} não está no endereço de origem selecionado."], 422);
                 }
+
+                // ✅ CORREÇÃO: aceitar "disponivel" também (alinhado com noteirosPorEndereco)
                 $status = strtolower((string)$pn->status);
-                if ($status && $status !== 'em_estoque') {
+                if ($status && !in_array($status, ['em_estoque', 'disponivel'], true)) {
                     return response()->json(['ok' => false, 'message' => "O noteiro {$pn->id_noteiro} não está elegível (status atual: {$pn->status})."], 422);
                 }
             }
         }
 
+        // ✅ define tipo no destino
         if ((int)$dest->dep === 4 && (int)$dest->galpao === 9) $tipoDest = 'TE';
         elseif (in_array((int)$dest->dep, [4, 7], true)) $tipoDest = 'S';
         else $tipoDest = 'TE';
@@ -639,11 +650,10 @@ class TransferenciasController extends Controller
         }
     }
 
-     public function historicoProduto(Request $r)
+    public function historicoProduto(Request $r)
     {
-        $produtoId = (int) $r->get('produto_id');
+        $produtoId = (int)$r->get('produto_id');
 
-        // ✅ normaliza datas (pode vir dd/mm/YYYY ou YYYY-mm-dd)
         $dtIni     = $this->normalizeDate($r->get('dt_ini'));
         $dtFim     = $this->normalizeDate($r->get('dt_fim'));
 
@@ -652,21 +662,16 @@ class TransferenciasController extends Controller
         $perPage = max(1, (int)$r->get('per_page', 50));
         $page    = max(1, (int)$r->get('page', 1));
 
-        // Permitir busca apenas por ID Único
         if (!$produtoId && $noteiroId !== '') {
-            $produtoId = (int) DB::table($this->tblProdNoteiros)
+            $produtoId = (int)DB::table($this->tblProdNoteiros)
                 ->where($this->colNoteiro, $noteiroId)
                 ->value('produto_id');
         }
 
         if (!$produtoId) {
-            return response()->json([
-                'ok'      => false,
-                'message' => 'Informe um produto ou um ID único válido.'
-            ], 422);
+            return response()->json(['ok' => false, 'message' => 'Informe um produto ou um ID único válido.'], 422);
         }
 
-        // Valida vínculo produto + noteiro
         if ($produtoId && $noteiroId !== '') {
             $ok = DB::table($this->tblProdNoteiros)
                 ->where('produto_id', $produtoId)
@@ -674,10 +679,7 @@ class TransferenciasController extends Controller
                 ->exists();
 
             if (!$ok) {
-                return response()->json([
-                    'ok'      => false,
-                    'message' => 'O ID único informado não pertence ao produto.'
-                ], 422);
+                return response()->json(['ok' => false, 'message' => 'O ID único informado não pertence ao produto.'], 422);
             }
         }
 
@@ -685,7 +687,6 @@ class TransferenciasController extends Controller
         // 1) HISTÓRICO POR ID ÚNICO (SEM PAGINAÇÃO)
         // ============================================================
         if ($noteiroId !== '') {
-
             $q = DB::table($this->tblLanc . ' as le')
                 ->join($this->tblLocais . ' as l', 'l.id', '=', 'le.local_id')
                 ->join($this->tblGalpoes . ' as g', 'g.id', '=', 'l.galpao_id')
@@ -698,15 +699,10 @@ class TransferenciasController extends Controller
                         ->orWhere('pn.' . $this->colNoteiro, $noteiroId);
                 });
 
-            if ($dtIni) {
-                $q->whereDate('le.created_at', '>=', $dtIni);
-            }
-            if ($dtFim) {
-                $q->whereDate('le.created_at', '<=', $dtFim);
-            }
+            if ($dtIni) $q->whereDate('le.created_at', '>=', $dtIni);
+            if ($dtFim) $q->whereDate('le.created_at', '<=', $dtFim);
 
-            $rows = $q
-                ->select([
+            $rows = $q->select([
                     'le.id',
                     'le.tipo',
                     'le.qtd',
@@ -739,7 +735,6 @@ class TransferenciasController extends Controller
                     'id_unico' => $r0->id_unico ?: null,
                     'entrada'  => in_array($r0->tipo, ['E', 'TE'], true) ? (float)$r0->qtd : null,
                     'saida'    => in_array($r0->tipo, ['S', 'TS'], true) ? (float)$r0->qtd : null,
-                    // ✅ saldo removido
                 ];
             }
 
@@ -806,7 +801,6 @@ class TransferenciasController extends Controller
                 'id_unico' => $r0->id_unico ?: null,
                 'entrada'  => in_array($r0->tipo, ['E', 'TE'], true) ? (float)$r0->qtd : null,
                 'saida'    => in_array($r0->tipo, ['S', 'TS'], true) ? (float)$r0->qtd : null,
-                // ✅ saldo removido
             ];
         }
 
@@ -817,7 +811,7 @@ class TransferenciasController extends Controller
                 'page'      => $page,
                 'per_page'  => $perPage,
                 'total'     => $total,
-                'last_page' => (int) ceil($total / $perPage),
+                'last_page' => (int)ceil($total / $perPage),
             ],
             'filtros' => [
                 'noteiro_id' => null,

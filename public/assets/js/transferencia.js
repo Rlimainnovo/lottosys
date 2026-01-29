@@ -1,45 +1,76 @@
-// public/assets/js/transferencia.js — UNIFICADO (ajustado)
-// ✅ FIX PRINCIPAL (Select2 ID Único):
-//    - ao reabrir o dropdown, os itens já selecionados aparecem CHECKADOS
-//    - clique no card alterna seleção sem fechar o dropdown
-//    - NÃO precisa clicar 2x no checkbox (checkbox vira somente indicador visual)
-//    - ✅ FIX "marca e some": sincroniza checks após render do select2 (results:all / results:append)
-// ✅ Produto com ID Único:
-//    - Quantidade NÃO é editável na modal
-//    - Quantidade = count dos ID únicos selecionados
-//    - Validação: se produto tem ID único, exige selecionar pelo menos 1
-// ✅ Campo ID Único com barra de rolagem (não quebra layout)
-// ✅ Histórico sem SALDO (mantido)
+// public/assets/js/transferencia.js — UNIFICADO (ajustado p/ layout ESTOQUE)
+// ✅ Mantém todas as funcionalidades
+// ✅ Auto-detecta NOVO vs LEGADO (tabs/targets)
+// ✅ Rotas: sc.transferencias.* -> estoque.transferencias.* (via SC_ROUTES)
+// ✅ AJUSTE: obs/motivo agora usa #obs_transfer (se existir) e cai no motivo do select como fallback
+// ✅ AJUSTE: validação mínima (>=3) para evitar 422 no backend quando obs vier vazio/curto
+// ✅ AJUSTE: limpa #obs_transfer no limpar modal e após transferir
 
 ;(function ($, window, document) {
   "use strict";
 
   // ============================
-  //  CONSTANTES / ROTAS
+  //  SELECTORES (LEGADO x NOVO)
   // ============================
-  const TAB_SEL  = 'a#transf-prod-tab[data-bs-toggle="pill"]';
-  const PANE_SEL = '#transf_prod';
-  const TARGET   = '#retorno_transf_produtos';
+  const TAB_SEL_LEGACY  = 'a#transf-prod-tab[data-bs-toggle="pill"]';
+  const PANE_SEL_LEGACY = '#transf_prod';
 
+  function getTargetSelector() {
+    if (document.querySelector('#retorno_transferencias')) return '#retorno_transferencias';      // NOVO
+    if (document.querySelector('#retorno_transf_produtos')) return '#retorno_transf_produtos';    // LEGADO
+    return null;
+  }
+
+  // ============================
+  //  ROTAS
+  // ============================
   const ROOT = (window.SC_ROUTES || {});
   const RP   = (ROOT.transfer || {});
   const CSRF = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
 
+  // ✅ compat: tenta achar as rotas em qualquer “nome” que você já usou
   const R = {
-    index: RP.index || ROOT.transfIndex,
-    store: RP.store || ROOT.transfStore,
-    depositos: RP.depositos || ROOT.transfDepositos,
-    buscarProdutos: RP.buscarProdutos || ROOT.transfBuscarProd,
-    resumoProduto: RP.resumoProduto || ROOT.transfResumo,
-    historicoProduto: RP.historicoProduto || ROOT.transfHistorico,
-    galpoesPorDepositoTpl: RP.galpoesPorDepositoTpl || ROOT.transfGalpoesDep,
-    locaisPorGalpaoTpl: RP.locaisPorGalpaoTpl || ROOT.transfLocaisGalp,
-    enderecosPorDepositoTpl: RP.enderecosPorDepositoTpl || ROOT.transfEnderecosDep,
-    noteirosSelect2: (RP.noteirosSelect2 || (ROOT.transfer && ROOT.transfer.noteirosSelect2)) || null,
-    noteirosPorEndereco: (RP.noteirosPorEndereco || (ROOT.transfer && ROOT.transfer.noteirosPorEndereco)) || null,
+    index: RP.index || ROOT.transfIndex || null,
+    store: RP.store || ROOT.transfStore || null,
+    depositos: RP.depositos || ROOT.transfDepositos || null,
+    buscarProdutos: RP.buscarProdutos || ROOT.transfBuscarProd || null,
+    resumoProduto: RP.resumoProduto || ROOT.transfResumo || null,
+    historicoProduto: RP.historicoProduto || ROOT.transfHistorico || null,
+
+    // templates
+    galpoesPorDepositoTpl:
+      RP.galpoesPorDepositoTpl ||
+      ROOT.transfGalpoesDep ||           // legado
+      ROOT.transfGalpoes ||              // novo (wrapper)
+      ROOT.transfGalpoesPorDepositoTpl || null,
+
+    locaisPorGalpaoTpl:
+      RP.locaisPorGalpaoTpl ||
+      ROOT.transfLocaisGalp ||           // legado
+      ROOT.transfLocais ||               // novo (wrapper)
+      ROOT.transfLocaisPorGalpaoTpl || null,
+
+    enderecosPorDepositoTpl:
+      RP.enderecosPorDepositoTpl ||
+      ROOT.transfEnderecosDep ||         // legado
+      ROOT.transfEnderecos ||            // novo (wrapper)
+      ROOT.transfEnderecosPorDepositoTpl || null,
+
+    // noteiros (select2)
+    noteirosSelect2:
+      RP.noteirosSelect2 ||
+      (ROOT.transfer && ROOT.transfer.noteirosSelect2) ||
+      ROOT.transfNoteiros || null,
+
+    noteirosPorEndereco:
+      RP.noteirosPorEndereco ||
+      (ROOT.transfer && ROOT.transfer.noteirosPorEndereco) ||
+      ROOT.transfNoteirosEndereco || null,
   };
 
-  // regra igual controller
+  // ============================
+  //  REGRAS / CONSTANTES
+  // ============================
   const DEPOSITOS_CONSUMO = [4, 7];
   const DEP_EXCECAO = 4;
   const GALP_EXCECAO = 9;
@@ -87,7 +118,6 @@
     return null;
   }
 
-  // fetch helpers
   function getJson(url) {
     const ctrl = new AbortController();
     const p = fetch(url, { signal: ctrl.signal }).then(async r => {
@@ -122,25 +152,13 @@
     if (document.getElementById('tp-noteiro-scroll-css')) return;
     const css = `
 /* ===== Select2 (ID Único) — não estoura o layout ===== */
-.s2-noteiros-dd .select2-results__options{
-  max-height: 280px !important;
-  overflow-y: auto !important;
-}
-/* área de seleção (multiple) com scroll */
-.select2-container--bootstrap-5 .select2-selection--multiple{
-  min-height: 38px;
-}
+.s2-noteiros-dd .select2-results__options{ max-height: 280px !important; overflow-y: auto !important; }
+.select2-container--bootstrap-5 .select2-selection--multiple{ min-height: 38px; }
 .select2-container--bootstrap-5 .select2-selection--multiple .select2-selection__rendered{
-  display: block;
-  max-height: 140px;
-  overflow-y: auto;
-  padding-right: 8px;
+  display:block; max-height:140px; overflow-y:auto; padding-right:8px;
 }
-/* cards no dropdown */
 .s2-noteiros-cards .noteiro-card{
-  display:flex;
-  align-items:center;
-  gap:.6rem;
+  display:flex; align-items:center; gap:.6rem;
   padding:.45rem .55rem;
   border:1px solid rgba(0,0,0,.06);
   border-radius:12px;
@@ -148,20 +166,13 @@
 }
 .s2-noteiros-cards .noteiro-main{min-width:0}
 .s2-noteiros-cards .noteiro-id{white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
-
-/* ✅ checkbox vira "indicador visual" (clique vai pro card) */
-.s2-noteiros-cards .noteiro-card .form-check-input{
-  pointer-events:none;
-}
-
+.s2-noteiros-cards .noteiro-card .form-check-input{ pointer-events:none; }
 .noteiro-tag{
   display:inline-flex; align-items:center; gap:.35rem;
   padding:.25rem .5rem; border-radius:999px;
   background:#f1f5f9; color:#0f172a; margin:.15rem .2rem 0 0;
 }
-.noteiro-tag .rm{
-  border:0; background:transparent; font-weight:700; line-height:1; cursor:pointer;
-}
+.noteiro-tag .rm{ border:0; background:transparent; font-weight:700; line-height:1; cursor:pointer; }
 .noteiro-tag-locked{background:#fee2e2; color:#991b1b}
 `;
     const st = document.createElement('style');
@@ -172,14 +183,25 @@
   }
 
   // ============================
-  //  MODO HÍBRIDO
+  //  MODO HÍBRIDO (LEGADO/NEW)
   // ============================
   let carregado = false;
   let BOUND = false;
 
   async function loadParcial(force = false) {
-    if (!R.index) return;
+    // ⚠️ No layout NOVO o HTML já vem renderizado. Só usa parcial se existir TARGET + rota index + e não tiver inputs ainda.
+    const TARGET = getTargetSelector();
+    if (!TARGET || !R.index) return;
+
     if (carregado && !force) return;
+
+    // se já existe conteúdo (inputs do módulo), não precisa recarregar
+    if (document.querySelector('#busca_produto')) {
+      carregado = true;
+      BOUND = false;
+      bindInsideUnified();
+      return;
+    }
 
     const $t = $(TARGET);
     if ($t.length) $t.html('<div class="p-3 text-center">Carregando transferência…</div>');
@@ -189,7 +211,6 @@
       if ($t.length) $t.html(html);
       carregado = true;
 
-      // rebinda
       BOUND = false;
       bindInsideUnified();
     } catch (e) {
@@ -266,6 +287,9 @@
     const $btnTransf   = $('#btn_transferir');
     const $btnLimparModal = $('#btn_limpar');
 
+    // ✅ novo: obs/textarea (se existir)
+    const $obsTransfer = $('#obs_transfer'); // opcional
+
     // noteiros (modal select2)
     const $page = $('.tp-page');
     const urlNoteirosAmplo = ($page.data('url-noteiros') || R.noteirosSelect2 || '').toString();
@@ -274,7 +298,7 @@
     const $noteiroCount = $('#noteiro_count');
     const $noteiroTags  = $('#noteiro_tags');
 
-    // ✅ flag do produto (vem do controller em resumoProduto)
+    // flag do produto
     let PROD_HAS_UNICO = false;
 
     // limpar binds antes
@@ -322,7 +346,7 @@
     let lastSearchNoteiroId = '';
     let lastSearchNoteiroHasStock = false;
 
-    // lock modal noteiro (quando veio busca por noteiro e tem saldo)
+    // lock modal noteiro
     let lockedNoteiroId = null;
 
     // ============================
@@ -333,12 +357,10 @@
       if (isRO) $qtd.attr('inputmode', 'none');
       else $qtd.removeAttr('inputmode');
     }
-
     function setQtdFromNoteirosCount(n) {
       const nn = Math.max(0, parseInt(n || 0, 10) || 0);
       $qtd.val(nn.toFixed(3));
     }
-
     function applyQtdMode() {
       if (PROD_HAS_UNICO) {
         setQtdReadonly(true);
@@ -377,13 +399,11 @@
       if ($resumoEmpty.length) $resumoEmpty.toggleClass('d-none', has);
       if ($zoomBtn.length) $zoomBtn.toggleClass('d-none', !has).prop('disabled', !has);
     }
-
     function abrirZoom() {
       if (!produtoImgUrl) return;
       $imgModalSrc.attr('src', produtoImgUrl);
       bootstrap.Modal.getOrCreateInstance($imgModal[0]).show();
     }
-
     if ($zoomBtn.length) $zoomBtn.off('.tp').on('click.tp', abrirZoom);
     if ($resumoImg.length) $resumoImg.off('.tp').on('click.tp', abrirZoom).css('cursor', 'zoom-in');
 
@@ -391,7 +411,6 @@
     //  AUTOCOMPLETE PRODUTO
     // ============================
     let timer = null, $popup = null;
-
     function hidePopup() { if ($popup) { $popup.remove(); $popup = null; } }
 
     function unlockNoteiroModalField() {
@@ -597,17 +616,13 @@
       return !!(o.deposito_id && o.galpao_id && o.local_id);
     };
 
-    // ✅ helper: set de selecionados do select (fonte da verdade)
     function selectedSet($el) {
       const vals = ($el.val() || []);
       const arr = Array.isArray(vals) ? vals : (vals ? [vals] : []);
       return new Set(arr.map(v => String(v)));
     }
-    function isSelectedId($el, id) {
-      return selectedSet($el).has(String(id));
-    }
+    function isSelectedId($el, id) { return selectedSet($el).has(String(id)); }
 
-    // ✅ sincroniza os checkboxes do dropdown com a seleção real do select2
     function syncResultCheckboxes($el) {
       if (!$el || !$el.length) return;
       const s2 = $el.data('select2');
@@ -620,7 +635,6 @@
       });
     }
 
-    // ✅ templateResult: checkbox é só indicador (sem disabled) e reflete o VALOR REAL selecionado
     function templateResult(item) {
       if (item.loading) return item.text;
 
@@ -631,7 +645,6 @@
       const statusText = rawStatus || 'sem_status';
       const ok = (rawStatus === 'em_estoque' || rawStatus === 'disponivel');
 
-      // ✅ não confiar em item.selected (pode vir falso após re-render); usa valor real
       const checked = isSelectedId($noteiroModal, id);
 
       return $(`
@@ -683,7 +696,6 @@
     function lockNoteiroModalField(id) {
       lockedNoteiroId = id ? String(id) : null;
       if (!$noteiroModal.length || !$noteiroModal.data('select2')) return;
-
       $noteiroModal.prop('disabled', true);
       renderNoteiroTags($noteiroModal);
     }
@@ -723,17 +735,12 @@
           },
           processResults: function (data) {
             let results = Array.isArray(data?.results) ? data.results : [];
-            const set = selectedSet($el); // ✅ selecionados atuais
+            const set = selectedSet($el);
 
             results = results
               .map(it => {
                 const id = String(it.id || '').trim();
-                return {
-                  id,
-                  text: it.text || id,
-                  status: it.status || 'em_estoque',
-                  selected: set.has(id) // ✅ evita “sumir a marcação” após re-render
-                };
+                return { id, text: it.text || id, status: it.status || 'em_estoque', selected: set.has(id) };
               })
               .filter(it => it.id && it.id !== '0');
 
@@ -754,19 +761,15 @@
         }
       });
 
-      // ✅ ao abrir dropdown, sincroniza checks e liga clique no card (sem fechar)
       $el.off('select2:open.tp_noteiros_open').on('select2:open.tp_noteiros_open', function () {
         const s2 = $el.data('select2');
         if (!s2 || !s2.$dropdown) return;
 
-        // sync após render imediato
         setTimeout(() => syncResultCheckboxes($el), 0);
 
-        // clique no card alterna seleção SEM fechar
         s2.$dropdown
           .off('mousedown.tp_noteiros_card')
           .on('mousedown.tp_noteiros_card', '.noteiro-card', function (e) {
-            // mousedown evita o select2 roubar foco/fechar
             e.preventDefault();
             e.stopPropagation();
 
@@ -779,20 +782,16 @@
             else arr.push(id);
 
             $el.val(arr).trigger('change');
-
-            // visual imediato (checkbox é indicador)
             $(this).find('input.form-check-input').prop('checked', idx < 0);
           });
       });
 
-      // ✅ FIX "marca e some": sincroniza sempre que os resultados forem (re)renderizados
       $el
         .off('select2:results:all.tp_sync select2:results:append.tp_sync')
         .on('select2:results:all.tp_sync select2:results:append.tp_sync', function () {
           setTimeout(() => syncResultCheckboxes($el), 0);
         });
 
-      // ✅ sempre que seleção mudar, sincroniza checks + tags + qtd
       $el.off('change.tp_noteiros').on('change.tp_noteiros', function () {
         setTimeout(() => {
           const vals = ($el.val() || []);
@@ -818,7 +817,8 @@
       }
       if ($noteiroCount.length) $noteiroCount.text('0 selecionado(s)');
       if ($noteiroTags.length) $noteiroTags.empty();
-      unlockNoteiroModalField();
+      lockedNoteiroId = null;
+      $noteiroModal.prop('disabled', false);
       applyQtdMode();
     }
 
@@ -830,7 +830,7 @@
     }
 
     // ============================
-    //  TOTAIS FOOTER
+    //  FOOTER TOTAIS
     // ============================
     function setFooterTotalsFromResumo(t) {
       $('#ft_e').text(nf3.format(+t.ent_e || 0));
@@ -868,15 +868,9 @@
           acaoHtml = `<span class="badge-consumo">${consumoLabel}</span>`;
         } else if (disponivel > 0) {
           acaoHtml = `
-            <button
-              type="button"
-              data-dep="${depId}"
-              data-galpao="${galpId}"
-              data-end="${r.endereco_id || ''}"
-              data-avail="${disponivel}"
-              class="btn btn-sm btn-success sel-origem">
-              Efetivar
-            </button>`;
+            <button type="button"
+              data-dep="${depId}" data-galpao="${galpId}" data-end="${r.endereco_id || ''}" data-avail="${disponivel}"
+              class="btn btn-sm btn-success sel-origem">Efetivar</button>`;
         } else {
           acaoHtml = `<span class="text-muted small">—</span>`;
         }
@@ -902,7 +896,7 @@
     }
 
     // ============================
-    //  HISTÓRICO — OPERAÇÃO
+    //  HISTÓRICO
     // ============================
     function opMetaFrom(r) {
       const raw = (r.operacao ?? r.tipo ?? '').toString().trim();
@@ -917,25 +911,15 @@
       if (tipo === 'S' || /SA[IÍ]DA/i.test(tipo)) return { code: 'S', label: 'Saída', arrow: '', cls: 'text-body', badge: 'bg-secondary' };
       return { code: 'E', label: 'Entrada', arrow: '', cls: 'text-body', badge: 'bg-secondary' };
     }
-
     function renderOperacao(r) {
       const m = opMetaFrom(r);
-
       if (m.code === 'TS' || m.code === 'TE') {
-        return `
-          <span class="${m.cls} fw-semibold">${m.arrow} ${m.label}</span>
-          <span class="badge ${m.badge} ms-1">${m.code}</span>
-        `;
+        return `<span class="${m.cls} fw-semibold">${m.arrow} ${m.label}</span><span class="badge ${m.badge} ms-1">${m.code}</span>`;
       }
       return `<span class="fw-normal">${m.label}</span>`;
     }
-
-    // ============================
-    //  HISTÓRICO (SEM SALDO)
-    // ============================
     function renderHistorico(rows) {
       $tblHistBody.empty();
-
       if (!rows.length) {
         $tblHistBody.append('<tr><td colspan="9" class="text-center text-muted">Sem movimentações.</td></tr>');
         return;
@@ -957,20 +941,12 @@
         `;
         frg.appendChild(tr);
       });
-
       $tblHistBody.append(frg);
     }
 
-    // ============================
-    //  HISTÓRICO PAGINADO
-    // ============================
     function updateHistPagerUI() {
       if (!$histPager.length) return;
-      if (HIST.noteiroMode) {
-        $histPager.hide();
-        return;
-      }
-
+      if (HIST.noteiroMode) { $histPager.hide(); return; }
       $histPager.show();
       if ($histInfo.length) $histInfo.text(`Página ${HIST.page} de ${HIST.last_page} • Total ${HIST.total}`);
       if ($histPrev.length) $histPrev.prop('disabled', HIST.page <= 1);
@@ -1034,7 +1010,6 @@
         });
       });
     }
-
     if ($histNext.length) {
       $histNext.on('click.tp', async () => {
         if (HIST.noteiroMode || HIST.page >= HIST.last_page) return;
@@ -1048,7 +1023,6 @@
         });
       });
     }
-
     if ($histPerPg.length) {
       $histPerPg.on('change.tp', async () => {
         if (HIST.noteiroMode) return;
@@ -1161,7 +1135,6 @@
       evitarMesmoEndereco($endDestino);
     });
 
-    // clicar efetivar no resumo => preencher modal origem e abrir
     $tblResumoBody.on('click.tp', '.sel-origem', async function () {
       const depId  = $(this).data('dep');
       const galpId = $(this).data('galpao');
@@ -1177,10 +1150,8 @@
       if (isComboIgual()) $endDestino.val('');
 
       applyQtdMode();
-
       getTransferModal()?.show();
 
-      // se buscou por ID único e tem saldo, trava modal com aquele ID
       if (lastSearchNoteiroId && lastSearchNoteiroHasStock && $noteiroModal.length) {
         const nid = lastSearchNoteiroId.toString().trim();
         if (nid) {
@@ -1212,7 +1183,6 @@
       lastSearchNoteiroId = noteiroId || '';
       lastSearchNoteiroHasStock = false;
 
-      // tenta derivar produto pelo texto caso não tenha hidden
       if (!pid && ($busca.val() || '').trim()) {
         try {
           if (R.buscarProdutos) {
@@ -1249,14 +1219,12 @@
 
         if (!j?.ok) throw new Error(j?.message || 'Erro ao buscar resumo.');
 
-        // ✅ produto + modo ID Único
         if (j.produto) {
           $produtoId.val(j.produto.id || pid || '');
           setProdutoImg(imageUrlFrom(j.produto));
           const rot = j.produto.apelido || j.produto.nome || j.produto.sku || j.produto.id;
           $('#produto_chip').html(`Selecionado: <span class="badge bg-primary">${rot}</span>`);
 
-          // suporta 2 chaves
           PROD_HAS_UNICO = !!(j.tem_controle_noteiro || j.produto.has_id_unico);
         } else {
           PROD_HAS_UNICO = false;
@@ -1275,7 +1243,6 @@
         }
 
         await carregarDepositos();
-
         applyQtdMode();
 
         if (R.historicoProduto) {
@@ -1338,7 +1305,6 @@
       setFooterTotalsFromResumo({ ent_e: 0, ent_te: 0, sai_s: 0, sai_ts: 0, reservado: 0, disponivel: 0 });
       applyQtdMode();
     }
-
     $btnLimparFiltros.on('click.tp', (e) => { e.preventDefault(); limparFiltros(); });
 
     // ============================
@@ -1358,6 +1324,10 @@
           ? $('#motivo_transfer').find('option:selected').text().trim()
           : '') || '';
 
+        // ✅ AJUSTE: obs do textarea (se existir) tem prioridade, senão usa o motivo do select
+        const obsExtra = ($obsTransfer.length ? String($obsTransfer.val() || '').trim() : '');
+        const obsFinal = obsExtra || motivoTexto;
+
         const dtMovVal = $dtMov.val() || todayStr();
         if (dtMovVal > todayStr()) throw new Error('A data de transferência não pode ser futura.');
 
@@ -1376,7 +1346,7 @@
           galpao_origem_id: +($('#galpao_origem').val() || 0),
           galpao_destino_id: +($('#galpao_destino').val() || 0),
           qtd: parseFloat(String($('#qtd').val() || '0').replace(',', '.')) || 0,
-          obs: motivoTexto,
+          obs: obsFinal,
           data_movimento: dtMovVal,
           noteiro_ids: noteiroIds
         };
@@ -1392,12 +1362,16 @@
         }
 
         if (payload.qtd <= 0) throw new Error('Informe uma quantidade válida ou selecione IDs únicos.');
-        if (!payload.obs) { $('#motivo_transfer').focus(); throw new Error('Selecione o motivo da transferência.'); }
+
+        // ✅ AJUSTE: validação mínima (evita 422 se backend exigir min:3)
+        if (!payload.obs || payload.obs.length < 3) {
+          ($obsTransfer.length ? $obsTransfer : $('#motivo_transfer')).focus();
+          throw new Error('Informe o motivo/observação da transferência (mín. 3 caracteres).');
+        }
 
         const mesmaLocal = payload.endereco_origem && payload.endereco_destino && (payload.endereco_origem === payload.endereco_destino);
         if (mesmaLocal) throw new Error('Origem e destino precisam ser diferentes.');
 
-        // checa combo completo
         const comboIgual = (function () {
           const o = { dep: $depOrigem.val(), galp: $galpOrigem.val(), loc: $endOrigem.val() };
           const d = { dep: $depDestino.val(), galp: $galpDestino.val(), loc: $endDestino.val() };
@@ -1412,13 +1386,17 @@
         $('#btn_buscar').trigger('click');
 
         $('#motivo_transfer').val('');
+        if ($obsTransfer.length) $obsTransfer.val(''); // ✅ AJUSTE
+
         resetNoteirosModalOnly();
+
         if (!PROD_HAS_UNICO) {
           $('#qtd').val('').prop('readonly', false);
         } else {
           setQtdFromNoteirosCount(0);
           applyQtdMode();
         }
+
         getTransferModal()?.hide();
       } catch (err) {
         if (err?.name !== 'AbortError') alert(err.message || 'Falha ao transferir.');
@@ -1440,6 +1418,7 @@
       $endDestino.html('<option value="">(opcional) Se vazio, usaremos/criaremos o local "GERAL".</option>');
 
       $('#motivo_transfer').val('');
+      if ($obsTransfer.length) $obsTransfer.val(''); // ✅ AJUSTE
       if ($dtMov.length) $dtMov.val(todayStr());
 
       resetNoteirosModalOnly();
@@ -1452,7 +1431,6 @@
         applyQtdMode();
       }
     }
-
     $btnLimparModal.on('click.tp', (e) => { e.preventDefault(); limparModalTransferencia(); });
 
     if (modalEl) {
@@ -1466,29 +1444,42 @@
     }
 
     if ($histPager.length) $histPager.hide();
-
     applyQtdMode();
   }
 
   // ============================
-  //  STARTUP HÍBRIDO
+  //  STARTUP
   // ============================
-  $(document).on('shown.bs.tab', TAB_SEL, () => loadParcial(false));
 
-  if ($(PANE_SEL).hasClass('show') && $(PANE_SEL).hasClass('active')) {
+  // LEGADO: tab/pill
+  $(document).on('shown.bs.tab', TAB_SEL_LEGACY, () => loadParcial(false));
+
+  // LEGADO: pane ativo
+  if ($(PANE_SEL_LEGACY).length && $(PANE_SEL_LEGACY).hasClass('show') && $(PANE_SEL_LEGACY).hasClass('active')) {
     loadParcial(false);
   }
 
+  // NOVO: inicia direto (sem tabs)
   $(function () {
     if ($('#busca_produto').length) {
       carregado = true;
       BOUND = false;
       bindInsideUnified();
+      return;
+    }
+
+    // se ainda não tem inputs, tenta carregar parcial (quando você usa ?partial=1)
+    const TARGET = getTargetSelector();
+    if (TARGET && R.index) {
+      carregado = false;
+      BOUND = false;
+      loadParcial(false);
     }
   });
 
   window.reloadTransferencias = () => {
-    if ($(TARGET).length && R.index) {
+    const TARGET = getTargetSelector();
+    if (TARGET && R.index) {
       BOUND = false;
       carregado = false;
       loadParcial(true);

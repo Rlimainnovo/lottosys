@@ -1,12 +1,12 @@
 <?php
 
-namespace App\Http\Controllers\supplychain;
+namespace App\Http\Controllers\Supplychain;
 
+use App\Http\Controllers\Controller;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use App\Http\Controllers\Controller;
 use Illuminate\Validation\Rule;
-use Illuminate\Database\QueryException;
 
 class LocaisArmazenamentoController extends Controller
 {
@@ -14,23 +14,25 @@ class LocaisArmazenamentoController extends Controller
     private string $tblGalpoes   = 'galpoes';
     private string $tblLocais    = 'locais';
 
+    /** Views (paths reais do seu projeto) */
+    private string $viewIndex   = 'supplyChain.cadastros.locaisdearmazem.index';
+    private string $viewIndexP  = 'supplyChain.cadastros.locaisdearmazem.partials.index';
+    private string $viewGalpoes = 'supplyChain.cadastros.locaisdearmazem.partials.galpoes';
+    private string $viewLocais  = 'supplyChain.cadastros.locaisdearmazem.partials.locais';
+
     /** Requisição parcial? (?partial=1 / PJAX / AJAX) */
     protected function isPartial(Request $r): bool
     {
         return $r->boolean('partial') || $r->header('X-PJAX') || $r->ajax();
     }
 
-    /** INDEX → lista todos os DEPÓSITOS (cada linha tem ações para Galpões/Locais) */
-    /** INDEX → lista todos os DEPÓSITOS (cada linha tem ações para Galpões/Locais) */
+    // ==========================================================
+    // INDEX
+    // ==========================================================
     public function index(Request $r)
     {
-        // nomes de tabela
-        $tDepositos = $this->tblDepositos;   // ex.: 'depositos'
-        $tGalpoes   = 'galpoes';             // ajuste se você tiver uma propriedade $this->tblGalpoes
-
-        // lista com agregação: total de galpões por depósito
-        $depositos = DB::table($tDepositos . ' as d')
-            ->leftJoin($tGalpoes . ' as g', 'g.deposito_id', '=', 'd.id')
+        $depositos = DB::table($this->tblDepositos . ' as d')
+            ->leftJoin($this->tblGalpoes . ' as g', 'g.deposito_id', '=', 'd.id')
             ->select(
                 'd.id',
                 'd.nome',
@@ -42,18 +44,18 @@ class LocaisArmazenamentoController extends Controller
             ->orderBy('d.nome')
             ->get();
 
-        // sua view atual (a mesma serve para carregamento normal ou via ?partial=1)
-        $view = 'supplychain.cadastros.depositos.index_deposito';
+        if ($this->isPartial($r)) {
+            return view($this->viewIndexP, compact('depositos'));
+        }
 
-        return view($view, compact('depositos'));
+        return view($this->viewIndex, compact('depositos'));
     }
 
-    /** ========== DEPÓSITO → GALPÕES ========== */
-
-    /** Lista galpões de um depósito (AJAX / partial ou JSON) */
+    // ==========================================================
+    // DEPÓSITO -> GALPÕES
+    // ==========================================================
     public function galpoesPorDeposito(Request $r, int $depositoId)
     {
-        // 1) Cabeçalho do depósito
         $deposito = DB::table($this->tblDepositos)
             ->select('id', 'nome')
             ->where('id', $depositoId)
@@ -61,7 +63,6 @@ class LocaisArmazenamentoController extends Controller
 
         abort_if(!$deposito, 404, 'Depósito não encontrado');
 
-        // 2) Galpões + total de locais por galpão
         $galpoes = DB::table($this->tblGalpoes . ' as g')
             ->leftJoin($this->tblLocais . ' as l', 'l.galpao_id', '=', 'g.id')
             ->where('g.deposito_id', $depositoId)
@@ -76,7 +77,6 @@ class LocaisArmazenamentoController extends Controller
             ->orderBy('g.nome')
             ->get();
 
-        // 3) Se pedirem JSON, devolve com o contador
         if ($r->wantsJson()) {
             return response()->json([
                 'deposito' => $deposito,
@@ -84,33 +84,28 @@ class LocaisArmazenamentoController extends Controller
             ]);
         }
 
-        // 4) Partial Blade usada pelo seu JS para expandir os galpões
-        return view('supplychain.cadastros.depositos.galpoes', [
+        return view($this->viewGalpoes, [
             'deposito' => $deposito,
             'galpoes'  => $galpoes,
             'partial'  => true,
         ]);
     }
 
-    /** Cria galpão vinculado a um depósito (POST da modal na linha do depósito) */
-    public function storeGalpao(Request $r, $depositoId)
+    public function storeGalpao(Request $r, int $depositoId)
     {
         try {
             $data = $r->validate([
                 'nome' => [
-                    'required',
-                    'string',
-                    'max:80',
-                    // único por depósito
-                    Rule::unique('galpoes', 'nome')
-                        ->where(fn($q) => $q->where('deposito_id', $depositoId)),
+                    'required', 'string', 'max:80',
+                    Rule::unique($this->tblGalpoes, 'nome')
+                        ->where(fn ($q) => $q->where('deposito_id', $depositoId)),
                 ],
                 'obs'  => ['nullable', 'string', 'max:200'],
             ], [
                 'nome.unique' => 'Já existe um galpão com esse nome neste depósito.',
             ]);
 
-            DB::table('galpoes')->insert([
+            DB::table($this->tblGalpoes)->insert([
                 'deposito_id' => $depositoId,
                 'nome'        => $data['nome'],
                 'obs'         => $data['obs'] ?? null,
@@ -118,27 +113,24 @@ class LocaisArmazenamentoController extends Controller
                 'updated_at'  => now(),
             ]);
 
-            if ($r->ajax() || $r->wantsJson()) {
-                return response()->json(['ok' => true, 'message' => 'Galpão criado.'], 201);
-            }
-            return back()->with('ok', 'Galpão criado com sucesso.');
+            return ($r->ajax() || $r->wantsJson())
+                ? response()->json(['ok' => true, 'message' => 'Galpão criado.'], 201)
+                : back()->with('ok', 'Galpão criado com sucesso.');
         } catch (QueryException $e) {
-            // Se por algum motivo passar da validação e o índice do banco acusar
             if ((int)$e->getCode() === 23000) {
                 $msg = 'Já existe um galpão com esse nome neste depósito.';
                 return ($r->ajax() || $r->wantsJson())
                     ? response()->json(['ok' => false, 'message' => $msg], 422)
                     : back()->withErrors($msg)->withInput();
             }
-            throw $e; // outros erros
+            throw $e;
         }
     }
 
-
-    /** ========== GALPÃO → LOCAIS ========== */
-
-    /** Lista locais de um galpão (AJAX / partial ou JSON) */
-    public function locaisPorGalpao(Request $r, $galpaoId)
+    // ==========================================================
+    // GALPÃO -> LOCAIS
+    // ==========================================================
+    public function locaisPorGalpao(Request $r, int $galpaoId)
     {
         $galpao = DB::table($this->tblGalpoes)
             ->select('id', 'nome', 'deposito_id')
@@ -155,45 +147,188 @@ class LocaisArmazenamentoController extends Controller
         if ($r->wantsJson()) {
             return response()->json([
                 'galpao' => $galpao,
-                'locais' => $locais
+                'locais' => $locais,
             ]);
         }
 
-        return view('supplychain.cadastros.depositos.locais', [
-            'galpao'  => $galpao,
-            'locais'  => $locais,
-            'partial' => true,
+        return view($this->viewLocais, [
+            'galpao'   => $galpao,
+            'locais'   => $locais,
+            'galpaoId' => $galpaoId, // fallback p/ blade antigo, se existir
+            'partial'  => true,
         ]);
     }
 
-    /** Cria local vinculado a um galpão (POST da modal aberta dentro da lista de galpões) */
-    public function storeLocal(Request $r, $galpaoId)
+    /** POST /galpoes/{galpao}/locais */
+    public function storeLocal(Request $r, int $galpaoId)
     {
         $data = $r->validate([
-            'rua'    => ['nullable', 'string', 'max:50'],
-            'local'  => ['nullable', 'string', 'max:50'],
-            'codigo' => ['nullable', 'string', 'max:200'],
+            'rua'    => ['nullable', 'string', 'max:100'],
+            'local'  => ['required', 'string', 'max:100'],
+            'codigo' => ['nullable', 'string', 'max:200'], // se não usar, pode remover do DB insert
             'obs'    => ['nullable', 'string', 'max:200'],
             'status' => ['nullable', 'in:0,1'],
         ]);
 
         DB::table($this->tblLocais)->insert([
-            'galpao_id'  => (int)$galpaoId,
+            'galpao_id'  => $galpaoId,
             'rua'        => $data['rua'] ?? null,
-            'local'      => $data['local'] ?? null,
+            'local'      => $data['local'],
             'obs'        => $data['obs'] ?? null,
+            'status'     => array_key_exists('status', $data) ? (int)$data['status'] : 1,
             'created_at' => now(),
             'updated_at' => now(),
         ]);
 
-        if ($r->ajax()) return response()->json(['ok' => true, 'msg' => 'Local criado com sucesso.']);
-        return back()->with('ok', 'Local criado com sucesso.');
+        return ($r->ajax() || $r->wantsJson())
+            ? response()->json(['ok' => true, 'msg' => 'Local criado com sucesso.'], 201)
+            : back()->with('ok', 'Local criado com sucesso.');
     }
 
-    /** ========== CRUD "resource" de LOCAIS (rota: supplychain.locais.*) ========== */
-    /** Observação: se você expõe o resource, os métodos abaixo operam diretamente na tabela 'locais' */
+    // ==========================================================
+    // DEPÓSITO (CRUD via modais)
+    // ==========================================================
+    public function storeDeposito(Request $r)
+    {
+        try {
+            $data = $r->validate([
+                'nome' => ['required', 'string', 'max:50', 'unique:' . $this->tblDepositos . ',nome'],
+                'obs'  => ['nullable', 'string', 'max:200'],
+            ], [
+                'nome.unique' => 'Já existe um depósito com esse nome.',
+            ]);
 
-    /** Form de criação (página completa; opcional se usar só modal) */
+            DB::table($this->tblDepositos)->insert([
+                'nome'       => $data['nome'],
+                'obs'        => $data['obs'] ?? null,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+
+            return ($r->ajax() || $r->wantsJson())
+                ? response()->json(['ok' => true, 'message' => 'Depósito criado.'], 201)
+                : back()->with('ok', 'Depósito criado com sucesso.');
+        } catch (QueryException $e) {
+            if ((int)$e->getCode() === 23000) {
+                $msg = 'Já existe um depósito com esse nome.';
+                return ($r->ajax() || $r->wantsJson())
+                    ? response()->json(['ok' => false, 'message' => $msg], 422)
+                    : back()->withErrors($msg)->withInput();
+            }
+
+            report($e);
+
+            return ($r->ajax() || $r->wantsJson())
+                ? response()->json(['ok' => false, 'message' => 'Erro ao salvar depósito.'], 500)
+                : back()->withErrors('Erro ao salvar depósito.');
+        }
+    }
+
+    public function showDeposito($id)
+    {
+        $row = DB::table($this->tblDepositos)
+            ->select('id', 'nome', 'obs')
+            ->where('id', $id)
+            ->first();
+
+        abort_if(!$row, 404);
+
+        return response()->json($row);
+    }
+
+    public function updateDeposito(Request $r, $id)
+    {
+        $data = $r->validate([
+            'nome' => 'required|string|max:80',
+            'obs'  => 'nullable|string|max:200',
+        ]);
+
+        $ok = DB::table($this->tblDepositos)->where('id', $id)->update([
+            'nome'       => $data['nome'],
+            'obs'        => $data['obs'] ?? null,
+            'updated_at' => now(),
+        ]);
+
+        return response()->json(['ok' => (bool)$ok]);
+    }
+
+    // ==========================================================
+    // GALPÃO (CRUD via modais)
+    // ==========================================================
+    public function showGalpao($id)
+    {
+        $row = DB::table($this->tblGalpoes)
+            ->select('id', 'deposito_id', 'nome', 'obs')
+            ->where('id', $id)
+            ->first();
+
+        abort_if(!$row, 404);
+
+        return response()->json($row);
+    }
+
+    public function updateGalpao(Request $r, $id)
+    {
+        $data = $r->validate([
+            'nome' => 'required|string|max:80',
+            'obs'  => 'nullable|string|max:200',
+        ]);
+
+        $ok = DB::table($this->tblGalpoes)->where('id', $id)->update([
+            'nome'       => $data['nome'],
+            'obs'        => $data['obs'] ?? null,
+            'updated_at' => now(),
+        ]);
+
+        return response()->json(['ok' => (bool)$ok]);
+    }
+
+    // ==========================================================
+    // LOCAL (CRUD via modais)
+    // ==========================================================
+    public function showLocal($id)
+    {
+        $row = DB::table($this->tblLocais)
+            ->select('id', 'galpao_id', 'local', 'rua', 'obs', 'created_at', 'status')
+            ->where('id', $id)
+            ->first();
+
+        abort_if(!$row, 404);
+
+        return response()->json($row);
+    }
+
+    /** PUT/PATCH do Local (seu modal manda: nome/rua/obs) */
+    public function update(Request $r, $id)
+    {
+        $data = $r->validate([
+            'nome' => 'required|string|max:100',
+            'rua'  => 'nullable|string|max:100',
+            'obs'  => 'nullable|string|max:200',
+        ]);
+
+        $ok = DB::table($this->tblLocais)->where('id', $id)->update([
+            'local'      => $data['nome'],
+            'rua'        => $data['rua'] ?? null,
+            'obs'        => $data['obs'] ?? null,
+            'updated_at' => now(),
+        ]);
+
+        return response()->json(['ok' => (bool)$ok]);
+    }
+
+    public function destroy($id)
+    {
+        DB::table($this->tblLocais)->where('id', $id)->delete();
+
+        return (request()->ajax() || request()->wantsJson())
+            ? response()->json(['ok' => true, 'message' => 'Local removido.'])
+            : back()->with('ok', 'Local removido.');
+    }
+
+    // ==========================================================
+    // (OPCIONAL) RESOURCE /locais - se você ainda usa
+    // ==========================================================
     public function create()
     {
         $galpoes = DB::table($this->tblGalpoes)
@@ -201,43 +336,38 @@ class LocaisArmazenamentoController extends Controller
             ->orderBy('nome')
             ->get();
 
-        return view('supplychain.locais.create', compact('galpoes'));
+        return view('supplyChain.locais.create', compact('galpoes'));
     }
 
-    /** Store padrão do resource (quando não usa a rota /galpoes/{id}/locais) */
     public function store(Request $r)
     {
         $data = $r->validate([
-            'galpao_id'   => ['required', 'integer', 'exists:galpoes,id'],
-            'rua'         => ['nullable', 'string', 'max:50'],
-            'local'       => ['nullable', 'string', 'max:50'],
-            'codigo'      => ['nullable', 'string', 'max:200'],
-            'obs'         => ['nullable', 'string', 'max:200'],
-            'status'      => ['nullable', 'in:0,1'],
+            'galpao_id' => ['required', 'integer', 'exists:' . $this->tblGalpoes . ',id'],
+            'rua'       => ['nullable', 'string', 'max:100'],
+            'local'     => ['required', 'string', 'max:100'],
+            'codigo'    => ['nullable', 'string', 'max:200'],
+            'obs'       => ['nullable', 'string', 'max:200'],
+            'status'    => ['nullable', 'in:0,1'],
         ]);
 
         DB::table($this->tblLocais)->insert([
             'galpao_id'  => $data['galpao_id'],
             'rua'        => $data['rua'] ?? null,
-            'local'      => $data['local'] ?? null,
+            'local'      => $data['local'],
             'obs'        => $data['obs'] ?? null,
+            'status'     => array_key_exists('status', $data) ? (int)$data['status'] : 1,
             'created_at' => now(),
             'updated_at' => now(),
         ]);
 
-        if ($r->ajax()) return response()->json(['ok' => true, 'msg' => 'Local criado com sucesso.']);
-        return back()->with('ok', 'Local criado com sucesso.');
+        return ($r->ajax() || $r->wantsJson())
+            ? response()->json(['ok' => true, 'msg' => 'Local criado com sucesso.'], 201)
+            : back()->with('ok', 'Local criado com sucesso.');
     }
 
-
-    /** Remove local (hard delete) */
-    public function destroy($id)
-    {
-        DB::table($this->tblLocais)->where('id', $id)->delete();
-        return back()->with('ok', 'Local removido.');
-    }
-
-    /** Ativa/Inativa rápido (local) */
+    // ==========================================================
+    // TOGGLE STATUS (local) - se você usar
+    // ==========================================================
     public function toggleStatus($id)
     {
         $row = DB::table($this->tblLocais)->where('id', $id)->first();
@@ -251,133 +381,5 @@ class LocaisArmazenamentoController extends Controller
         ]);
 
         return response()->json(['ok' => true, 'status' => $novo]);
-    }
-
-    public function storeVinculado(Request $r, $galpaoId)
-    {
-        $data = $r->validate([
-            'local' => ['required', 'string', 'max:100'],
-            'rua'   => ['nullable', 'string', 'max:100'],
-            'obs'   => ['nullable', 'string', 'max:200'],
-        ]);
-
-        $insert = [
-            'galpao_id'  => $galpaoId,
-            'local'      => $data['local'],
-            'rua'        => $data['rua'] ?? null,
-            'obs'        => $data['obs'] ?? null,
-            'created_at' => now(),
-            'updated_at' => now(),
-        ];
-
-        DB::table('locais')->insert($insert);
-
-        if ($r->ajax()) {
-            return response()->json(['ok' => true, 'msg' => 'Local criado com sucesso.']);
-        }
-
-        return back()->with('ok', 'Local criado com sucesso.');
-    }
-
-    public function storeDeposito(Request $r)
-    {
-        try {
-            $data = $r->validate([
-                'nome' => ['required', 'string', 'max:50', 'unique:depositos,nome'],
-                'obs'  => ['nullable', 'string', 'max:200'],
-            ], [
-                'nome.unique' => 'Já existe um depósito com esse nome.',
-            ]);
-
-            DB::table('depositos')->insert([
-                'nome'       => $data['nome'],
-                'obs'        => $data['obs'] ?? null,
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
-
-            if ($r->ajax() || $r->wantsJson()) {
-                return response()->json(['ok' => true, 'message' => 'Depósito criado.'], 201);
-            }
-            return back()->with('ok', 'Depósito criado com sucesso.');
-        } catch (QueryException $e) {
-            if ((int)$e->getCode() === 23000) {
-                $msg = 'Já existe um depósito com esse nome.';
-                return ($r->ajax() || $r->wantsJson())
-                    ? response()->json(['ok' => false, 'message' => $msg], 422)
-                    : back()->withErrors($msg)->withInput();
-            }
-            report($e);
-            return ($r->ajax() || $r->wantsJson())
-                ? response()->json(['ok' => false, 'message' => 'Erro ao salvar depósito.'], 500)
-                : back()->withErrors('Erro ao salvar depósito.');
-        }
-    }
-
-    public function showDeposito($id)
-    {
-        $row = DB::table('depositos')->select('id', 'nome', 'obs')->where('id', $id)->first();
-        abort_if(!$row, 404);
-        return response()->json($row);
-    }
-
-    public function updateDeposito(Request $r, $id)
-    {
-        $data = $r->validate([
-            'nome' => 'required|string|max:80',
-            'obs'  => 'nullable|string|max:200',
-        ]);
-        $ok = DB::table('depositos')->where('id', $id)->update([
-            'nome' => $data['nome'],
-            'obs'  => $data['obs'] ?? null,
-            'updated_at' => now(),
-        ]);
-        return response()->json(['ok' => (bool)$ok]);
-    }
-
-    // ---------- GALPOES ----------
-    public function showGalpao($id)
-    {
-        $row = DB::table('galpoes')->select('id', 'deposito_id', 'nome', 'obs')->where('id', $id)->first();
-        abort_if(!$row, 404);
-        return response()->json($row);
-    }
-    public function updateGalpao(Request $r, $id)
-    {
-        $data = $r->validate([
-            'nome' => 'required|string|max:80',
-            'obs'  => 'nullable|string|max:200',
-        ]);
-        $ok = DB::table('galpoes')->where('id', $id)->update([
-            'nome' => $data['nome'],
-            'obs'  => $data['obs'] ?? null,
-            'updated_at' => now(),
-        ]);
-        return response()->json(['ok' => (bool)$ok]);
-    }
-
-    // ---------- LOCAIS ----------
-    public function showLocal($id)
-    {
-        $row = DB::table($this->tblLocais)->select('id',  'local', 'rua', 'obs', 'created_at')
-            ->where('id', $id)->first();
-        abort_if(!$row, 404);
-        return response()->json($row);
-    }
-
-    public function update(Request $r, $id)
-    {
-        $data = $r->validate([
-            'nome' => 'required|string|max:100',
-            'rua'  => 'nullable|string|max:100',
-            'obs'  => 'nullable|string|max:200',
-        ]);
-        $ok = DB::table($this->tblLocais)->where('id', $id)->update([
-            'local'      => $data['nome'],
-            'rua'       => $data['rua'] ?? null,
-            'obs' => $data['obs'] ?? null,
-            'updated_at' => now(),
-        ]);
-        return response()->json(['ok' => (bool)$ok]);
     }
 }

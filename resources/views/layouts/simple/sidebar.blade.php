@@ -60,7 +60,7 @@
                             <h6 class="lan-8">Applications</h6>
                         </div>
                     </li>
-                    <li class="sidebar-list">
+                  <!--  <li class="sidebar-list">
                         <i class="fa-solid fa-thumbtack"> </i>
                         <a class="sidebar-link sidebar-title" href="{{ route('supplychain.index') }}">
                             <svg class="stroke-icon">
@@ -71,22 +71,21 @@
                             </svg>
                             <span>Supply Chain</span>
                         </a>
-                    </li>
+                    </li>-->
                     {{-- NOVO Supply Chain (layout responsivo) --}}
-                    <!--  <li class="sidebar-list">
+                    <li class="sidebar-list">
                         <i class="fa-solid fa-thumbtack"></i>
-                        <a class="sidebar-link sidebar-title {{ request()->routeIs('supplychain.novo.*') ? 'active' : '' }}"
-                            href="{{ route('supplychain.novo.index') }}">
+                        <a class="sidebar-link sidebar-title {{ request()->routeIs('estoque.*') ? 'active' : '' }}"
+                            href="{{ route('estoque.menu') }}">
                             <svg class="stroke-icon">
                                 <use href="{{ asset('assets/svg/icon-sprite.svg#stroke-project') }}"></use>
                             </svg>
                             <svg class="fill-icon">
                                 <use href="{{ asset('assets/svg/icon-sprite.svg#fill-project') }}"></use>
                             </svg>
-                            <span>Supply Chain <strong>Novo</strong></span>
+                            <span>Supply Chain</span>
                         </a>
-                    </li> -->
-
+                    </li>
                     <li class="sidebar-list"><i class="fa-solid fa-thumbtack"></i><a
                             class="sidebar-link sidebar-title link-nav" href=""><svg class="stroke-icon">
                                 <use href="{{ asset('assets/svg/icon-sprite.svg#stroke-file') }}"></use>

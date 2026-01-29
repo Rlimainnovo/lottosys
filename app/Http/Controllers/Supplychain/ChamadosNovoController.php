@@ -229,7 +229,7 @@ class ChamadosNovoController extends Controller
         $numero_preview = $this->previewNumeroChamado();
         $data_preview   = $this->previewDataAbertura();
 
-        return view('supplychain.chamados.index', compact('routes', 'numero_preview', 'data_preview'));
+        return view('supplyChain.chamados.index', compact('routes', 'numero_preview', 'data_preview'));
     }
 
     public function create()
@@ -253,7 +253,7 @@ class ChamadosNovoController extends Controller
         $numero_preview = $this->previewNumeroChamado();
         $data_preview   = $this->previewDataAbertura();
 
-        return view('supplychain.chamados.create', compact('usuarios', 'depositos', 'routes', 'numero_preview', 'data_preview'));
+        return view('supplyChain.chamados.create', compact('usuarios', 'depositos', 'routes', 'numero_preview', 'data_preview'));
     }
 
     /* ------------------------ lista (DataTable) ------------------------ */
@@ -777,7 +777,7 @@ class ChamadosNovoController extends Controller
             }
         }
 
-        return view('supplychain.chamados.show', compact('ch', 'os', 'routes', 'operador', 'local', 'equip'));
+        return view('supplyChain.chamados.show', compact('ch', 'os', 'routes', 'operador', 'local', 'equip'));
     }
 
     /* ------------------------ comentários ------------------------ */
