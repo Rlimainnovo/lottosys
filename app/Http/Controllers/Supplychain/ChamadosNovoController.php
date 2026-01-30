@@ -205,6 +205,9 @@ class ChamadosNovoController extends Controller
 
     public function index()
     {
+        
+         $depositos = DB::table('depositos')->select('id', 'nome')->orderBy('nome')->get();
+        
         $routes = [
             'lista'              => route('supplychain.chamados.lista'),
             'store'              => route('supplychain.chamados.store'),
@@ -229,7 +232,8 @@ class ChamadosNovoController extends Controller
         $numero_preview = $this->previewNumeroChamado();
         $data_preview   = $this->previewDataAbertura();
 
-        return view('supplyChain.chamados.index', compact('routes', 'numero_preview', 'data_preview'));
+        //return view('supplyChain.chamados.index', compact('routes', 'numero_preview', 'data_preview'));
+         return view('supplyChain.chamados.index', compact('routes', 'numero_preview', 'data_preview', 'depositos'));
     }
 
     public function create()
@@ -655,12 +659,14 @@ class ChamadosNovoController extends Controller
         $ch = DB::table('manutencao_chamados as mc')
             ->leftJoin('users as tu', 'tu.id', '=', 'mc.tecnico_id')
             ->leftJoin('tipo_chamado as tc', 'tc.id', '=', 'mc.tipo_chamado_id')
+            ->leftJoin('depositos as d', 'd.id', '=', 'mc.deposito_id')
             ->where('mc.id', (int) $id)
             ->first([
                 'mc.*',
                 'tu.first_name as tecnico_nome',
                 DB::raw('tc.nome as tipo_nome'),
                 DB::raw('tc.categoria as tipo_categoria'),
+                 DB::raw('d.nome as deposito_nome'),
             ]);
         abort_if(!$ch, 404);
 
@@ -1361,6 +1367,10 @@ class ChamadosNovoController extends Controller
         // se a coluna id_unico existir, inclui no select
         if (Schema::hasColumn('manutencao_chamado_itens', 'id_unico')) {
             $cols[] = 'mci.id_unico';
+        }
+        
+         if (Schema::hasColumn('manutencao_chamado_itens', 'deposito_id')) {
+            $cols[] = 'mci.deposito_id';
         }
 
         $itens = DB::table('manutencao_chamado_itens as mci')

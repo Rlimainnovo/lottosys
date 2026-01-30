@@ -258,14 +258,14 @@
 
                         {{-- Linha 2 --}}
                         <div class="row g-3 mt-1">
-                            <div class="col-md-5">
+                            <div class="col-md-3">
                                 <label class="form-label">Categoria</label>
                                 <select name="categoria" id="f_categoria" class="form-select" required>
                                     <option value="">— selecione —</option>
                                 </select>
                                 <div class="form-text">Vem da tabela <code>tipo_chamado</code>.</div>
                             </div>
-                            <div class="col-md-5">
+                            <div class="col-md-3">
                                 <label class="form-label">Tipo</label>
                                 <select name="tipo" id="f_tipo" class="form-select" required>
                                     <option value="">Selecione a categoria…</option>
@@ -277,6 +277,15 @@
                                 <select name="precisa_os" id="f_precisa_os" class="form-select">
                                     <option value="0">Não</option>
                                     <option value="1">Sim</option>
+                                </select>
+                            </div>
+                            <div class="col-md-4">
+                               <label class="form-label">Depósito</label>
+                                <select name="deposito_id" id="f_dep" class="form-select" disabled>
+                                    <option value="">— selecione —</option>
+                                    @foreach ($depositos ?? [] as $d)
+                                        <option value="{{ $d->id }}">{{ $d->nome }}</option>
+                                    @endforeach
                                 </select>
                             </div>
                         </div>

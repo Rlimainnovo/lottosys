@@ -98,6 +98,10 @@
                                 <small>Tipo:</small>
                                 <span id="show-tipo">{{ $ch->tipo_nome ?? '-' }}</span>
                             </div>
+                              @if (!empty($ch->deposito_id) || !empty($ch->deposito_nome))
+                                     <small>Depósito:</small>
+                                     <span id="show-tipo">{{ $ch->deposito_nome ?? $ch->deposito_id }}</span>
+                                @endif
 
                             <div class="kv">
                                 <small>Abertura:</small>
@@ -194,6 +198,9 @@
                                         </div>
                                         <div><strong>Categoria:</strong> {{ $ch->tipo_categoria ?? '-' }}</div>
                                         <div><strong>Tipo:</strong> {{ $ch->tipo_nome ?? '-' }}</div>
+                                          @if (!empty($ch->deposito_id) || !empty($ch->deposito_nome))
+                                    <div><strong>Depósito:</strong> {{ $ch->deposito_nome ?? $ch->deposito_id }}</div>
+                                @endif
                                         <div><strong>Precisa OS:</strong> {{ $ch->precisa_os ? 'Sim' : 'Não' }}</div>
                                         <div><strong>Abertura:</strong> {{ \Carbon\Carbon::parse($ch->created_at)->format('d/m/Y H:i') }}</div>
                                         <div><strong>Atualizado:</strong> {{ \Carbon\Carbon::parse($ch->updated_at)->format('d/m/Y H:i') }}</div>

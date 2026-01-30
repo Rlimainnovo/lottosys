@@ -307,6 +307,40 @@
       else $('#rowEmpty').hide();
     }
     ensureEmptyRow();
+    
+    function normalizeCategory(value) {
+      return (value || '')
+        .toString()
+        .normalize('NFD')
+        .replace(/\p{Diacritic}/gu, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '');
+    }
+
+    function isOperationalCategory(value) {
+      return normalizeCategory(value) === 'operacional';
+    }
+
+    function updateDepositoState() {
+      const canUse = isOperationalCategory(catSel?.value);
+      if (!depSel) return;
+
+      depSel.disabled = !canUse;
+
+      if (!canUse) {
+        depSel.value = '';
+        if (galpSel) {
+          galpSel.innerHTML = `<option value="">— selecione —</option>`;
+          galpSel.disabled = true;
+        }
+        if (localSel) {
+          localSel.innerHTML = `<option value="">— selecione —</option>`;
+          localSel.disabled = true;
+        }
+      }
+    }
+    
 
     function applyFlagsUI() {
       // Sempre mostrar Operador / Local / Equipamentos
@@ -333,6 +367,9 @@
           localSel.disabled = true;
         }
       }
+      
+       updateDepositoState();
+       
     }
 
     // ===== reset completo do formulário de novo chamado =====
@@ -575,6 +612,8 @@
       initOnce();
     }
 
+        applyFlagsUI();
+        
     // ===== eventos de UI/flags =====
     catSel?.addEventListener('change', async function () {
       const categoria = this.value || '';
@@ -729,7 +768,8 @@
 
       // Operador / Local / Equipamentos são sempre OPCIONAIS agora
 
-      if (currentFlags.exige_pecas && !$('#f_dep').val()) {
+      //if (currentFlags.exige_pecas && !$('#f_dep').val()) {
+      if (currentFlags.exige_pecas && depSel && !depSel.disabled && !$('#f_dep').val()) {
         submitting = false;
         alert('Selecione o Depósito.');
         return;
