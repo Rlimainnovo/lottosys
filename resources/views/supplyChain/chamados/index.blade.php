@@ -176,6 +176,7 @@
                                 <option>corretiva</option>
                                 <option>outros</option>
                             </select>
+                            
                         </div>
 
                         <div class="col-md-4">
@@ -232,11 +233,12 @@
                         <div class="row g-3">
                             <div class="col-md-2">
                                 <label class="form-label">Nº chamado</label>
-                                <input class="form-control" value="{{ $numero_preview ?? '(automático)' }}" disabled>
+                                <input class="form-control" value="{{ $numero_preview ?? '(automático)' }}" >
                             </div>
                             <div class="col-md-3">
                                 <label class="form-label">Data de abertura</label>
-                                <input class="form-control" value="{{ $data_preview ?? '(automático)' }}" disabled>
+                                <!--<input class="form-control" value="{{ $data_preview ?? '(automático)' }}" disabled>-->
+                                <input class="form-control" type="datetime-local" name="data_abertura" value="{{ now()->format('Y-m-d\\TH:i') }}">
                             </div>
                             <div class="col-md-4">
                                 <label class="form-label">Solicitante (login)</label>
@@ -358,4 +360,5 @@
 {{-- =============== BUNDLE DA FEATURE (POR ÚLTIMO) =============== --}}
 @push('scripts')
     <script src="{{ asset('assets/js/chamados.js') }}?v={{ filemtime(public_path('assets/js/chamados.js')) }}"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
 @endpush

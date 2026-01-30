@@ -99,6 +99,25 @@
     }
     return json ?? {};
   }
+  
+  function showSuccessAlert(message) {
+    const text = message || 'Criado com sucesso.';
+    if (window.Swal && typeof window.Swal.fire === 'function') {
+      window.Swal.fire({
+        icon: 'success',
+        title: text,
+        timer: 2200,
+        showConfirmButton: false
+      });
+      return;
+    }
+    if (typeof window.swal === 'function') {
+      window.swal(text, '', 'success');
+      return;
+    }
+    alert(text);
+  }
+  
 
   async function fillSelectPlain(el, url, params = {}) {
     if (!el || !url) return;
@@ -748,6 +767,7 @@
           const bsModal = bootstrap.Modal.getOrCreateInstance(modalEl);
           bsModal.hide();
         }
+        showSuccessAlert('Chamado criado com sucesso.');
         if (DT) DT.ajax.reload(null, false);
       } catch (err) {
         alert(err.message || 'Falha na comunicação.');

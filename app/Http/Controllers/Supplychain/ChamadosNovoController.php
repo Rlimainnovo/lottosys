@@ -543,7 +543,7 @@ class ChamadosNovoController extends Controller
             'sla_horas'               => 'nullable|integer',
             'executor_nome'           => 'nullable|string|max:150',
             'data_exec_prevista'      => 'nullable|date',
-
+            'data_abertura'           => 'nullable|date',
             'operador_id'             => 'nullable|integer',
             'local_operador_id'       => 'nullable|integer',
             'operador_local_nome'     => 'nullable|string|max:120',
@@ -579,7 +579,9 @@ class ChamadosNovoController extends Controller
         try {
             DB::beginTransaction();
             $now = now();
-
+             $abertura = $r->input('data_abertura')
+                ? Carbon::parse($r->input('data_abertura'))
+                : now();
             $data = [
                 'operador_id'          => $r->input('operador_id') ?: null,
                 'operador_local_id'    => $r->input('local_operador_id') ?: null,
@@ -600,8 +602,8 @@ class ChamadosNovoController extends Controller
                 'data_inicio_execucao' => null,
                 'observacoes'          => $r->input('observacoes', $r->input('descricao')),
                 'status'               => 'aberto',
-                'created_at'           => $now,
-                'updated_at'           => $now,
+                'created_at'           => $abertura,
+                'updated_at'           => $abertura,
             ];
 
             if (Schema::hasColumn('manutencao_chamados', 'solicitante_id')) {
@@ -621,14 +623,16 @@ class ChamadosNovoController extends Controller
             $numero = sprintf('CH-%s-%06d', $now->format('Y'), $id);
             DB::table('manutencao_chamados')->where('id', $id)->update([
                 'numero_chamado' => $numero,
-                'updated_at'     => $now,
+                //'updated_at'     => $now,
+                'updated_at'     => $abertura,
             ]);
 
             if ($equipArray->isNotEmpty()) {
                 $rows = $equipArray->unique()->values()->map(fn($eqId) => [
                     'chamado_id'     => $id,
                     'equipamento_id' => $eqId,
-                    'created_at'     => $now,
+                    //'created_at'     => $now,
+                    'created_at'     => $abertura,
                 ])->all();
 
                 DB::table('manutencao_chamado_equipamentos')->insert($rows);
