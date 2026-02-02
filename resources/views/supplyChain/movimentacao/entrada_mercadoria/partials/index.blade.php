@@ -30,8 +30,8 @@
           <th>Fornecedor</th>
           <th>Data Entrada</th>
           <th>Quantidade</th>
-          <th>Valor Unit.</th>
-          <th>Valor Total</th>
+         <!-- <th>Valor Unit.</th>
+          <th>Valor Total</th>-->
           <th>Depósito</th>
           <th>Galpão</th>
           <th>Local</th>
@@ -51,8 +51,8 @@
             <td>{{ $row->fornecedor }}</td>
             <td>{{ \Carbon\Carbon::parse($row->data_entrada)->format('d/m/Y H:i') }}</td>
             <td>{{ number_format((float) $row->qtd, 0, ',', '.') }}</td>
-            <td>R$ {{ number_format((float) $row->valor_unit, 2, ',', '.') }}</td>
-            <td>R$ {{ number_format((float) $row->valor_total, 2, ',', '.') }}</td>
+           <!-- <td>R$ {{ number_format((float) $row->valor_unit, 2, ',', '.') }}</td>
+            <td>R$ {{ number_format((float) $row->valor_total, 2, ',', '.') }}</td>-->
             <td>{{ $row->deposito }}</td>
             <td>{{ $row->galpao }}</td>
             <td>{{ $row->local }}</td>
