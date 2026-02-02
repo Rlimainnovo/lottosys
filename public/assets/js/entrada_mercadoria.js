@@ -44,6 +44,7 @@
   const SP_VLTOT_SEL  = "#sp_vl_total";
   const SP_TBODY      = "#sp_tbodyItens";
   const SP_OBS_SEL    = "#sp_obs_sel";
+  const SP_DATA_ENT   = "#sp_data_entrada";
 
   // cabeçalho endereçamento (sem pedido)
   const SP_DEP_HDR    = "#em_dep_sel";
@@ -527,6 +528,12 @@
       return;
     }
     if (modo === "manual_sem_pedido") {
+      const dataEntrada = $(SP_DATA_ENT).val();
+      if (!dataEntrada) {
+        addErr($(SP_DATA_ENT), "Informe a data da entrada.");
+        toastErro("Informe a data da entrada.");
+        return;
+      }
       if (!document.querySelectorAll(`${SP_TBODY} tr[data-row="item"]`).length) {
         toastErro("Adicione pelo menos um produto.");
         return;
@@ -1247,11 +1254,11 @@
     $(document)
       .off(
         "input.sc_req change.sc_req select2:select.sc_req select2:clear.sc_req",
-        `${SP_PROD_SEL},${SP_QTD_SEL},${SP_VLU_SEL},${SP_DEP_HDR},${SP_GALP_HDR},${SP_LOCAL_HDR},${SP_OBS_SEL}`
+        `${SP_PROD_SEL},${SP_QTD_SEL},${SP_VLU_SEL},${SP_DEP_HDR},${SP_GALP_HDR},${SP_LOCAL_HDR},${SP_OBS_SEL},${SP_DATA_ENT}`
       )
       .on(
         "input.sc_req change.sc_req select2:select.sc_req select2:clear.sc_req",
-        `${SP_PROD_SEL},${SP_QTD_SEL},${SP_VLU_SEL},${SP_DEP_HDR},${SP_GALP_HDR},${SP_LOCAL_HDR},${SP_OBS_SEL}`,
+        `${SP_PROD_SEL},${SP_QTD_SEL},${SP_VLU_SEL},${SP_DEP_HDR},${SP_GALP_HDR},${SP_LOCAL_HDR},${SP_OBS_SEL},${SP_DATA_ENT}`,
         function () { clearErr($(this)); }
       );
 
@@ -1274,7 +1281,7 @@
       $secSemPed.toggle(v === "manual_sem_pedido");
       $(BOX_XML).toggle(v === "xml");
 
-      const reqFields = [SP_PROD_SEL, SP_QTD_SEL, SP_DEP_HDR, SP_GALP_HDR, SP_LOCAL_HDR];
+      const reqFields = [SP_PROD_SEL, SP_QTD_SEL, SP_DEP_HDR, SP_GALP_HDR, SP_LOCAL_HDR, SP_DATA_ENT];
 
       if (v === "manual_sem_pedido") {
         reqFields.forEach(s => $(s).attr("required", true));

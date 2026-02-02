@@ -140,6 +140,19 @@
         <div id="section-manual-sem-pedido" style="display:none">
             <div class="card sp-card mb-3">
                 <div class="card-body p-3">
+                    <div class="row g-2 mb-2">
+                        <div class="col-md-3">
+                            <label class="form-label">Data da Entrada</label>
+                            <input
+                                id="sp_data_entrada"
+                                name="data_entrada"
+                                type="date"
+                                class="form-control control-std"
+                                value="{{ now()->toDateString() }}"
+                                required
+                            >
+                        </div>
+                    </div>
                     {{-- Linha principal via grid (responsivo) --}}
                     <div class="sp-row align-items-end">
                         <div class="sp-col sp-prod" style="margin: 0 0 -21px 0;">

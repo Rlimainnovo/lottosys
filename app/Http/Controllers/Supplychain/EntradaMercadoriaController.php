@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\SupplyChain;
 
 use App\Http\Controllers\Controller;
+use Illuminate\Support\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -492,6 +493,7 @@ class EntradaMercadoriaController extends Controller
             'status_conferencia' => ['required', 'in:completo,divergente,incompleto'],
             'numero_nota'        => ['nullable', 'string', 'max:50'],
             'obs_entrada'        => ['nullable', 'string', 'max:1000'],
+            'data_entrada'       => ['nullable', 'date'],
 
             'itens.produto_id'   => ['required', 'array', 'min:1'],
             'itens.produto_id.*' => ['required', 'integer', 'exists:produtos,id'],
@@ -530,6 +532,10 @@ class EntradaMercadoriaController extends Controller
             $rules['pedido_compra_id']  = ['nullable'];
             $rules['fornecedor_id']     = ['nullable', 'integer', 'exists:fornecedor,id'];
         }
+        
+         if ($modo === 'manual_sem_pedido') {
+            $rules['data_entrada'] = ['required', 'date'];
+        }
 
         $v = Validator::make($request->all(), $rules, [
             'entrada_modo.in'           => 'Modo de inclusão inválido.',
@@ -566,6 +572,7 @@ class EntradaMercadoriaController extends Controller
             if ($modo === 'manual_sem_pedido') {
                 $entradaId = DB::transaction(function () use ($request, $toNum, $normalizeFornecedor) {
                     $fornecedorId = $normalizeFornecedor($request->input('fornecedor_id'));
+                     $dataEntrada = Carbon::parse($request->input('data_entrada'))->startOfDay();
 
                     $entradaId = DB::table('entrada_mercadoria')->insertGetId([
                         'pedido_compra_id'   => null,
@@ -574,7 +581,8 @@ class EntradaMercadoriaController extends Controller
                         'status_conferencia' => $request->status_conferencia ?? 'completo',
                         'numero_nfe'         => $request->numero_nota,
                         'observacao'         => $request->obs_entrada,
-                        'data_entrada'       => now(),
+                        //'data_entrada'       => now(),
+                        'data_entrada'       => $dataEntrada,
                         'status_aprovacao'   => 'aprovado',
                         'aprovado_em'        => now(),
                         'created_at'         => now(),
@@ -683,7 +691,8 @@ class EntradaMercadoriaController extends Controller
                             'local_id'       => $locId,
                             'id_pedido'      => null,
                             'obc_lanc'       => 'entrada manual sem pedido',
-                            'data_movimento' => now()->toDateString(),
+                            //'data_movimento' => now()->toDateString(),
+                            'data_movimento' => $dataEntrada->toDateString(),
                             'valor_unit'     => $valorUnit,
                             'valor_total'    => $valorTotal,
                             'autoriza'       => 1,
