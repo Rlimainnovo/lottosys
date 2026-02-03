@@ -689,6 +689,28 @@ Route::middleware(['web', 'auth:web'])->group(function () {
                 ->name('locais.toggle_status');
         });
 
+        Route::prefix('id-unico')->name('id_unico.')->group(function () {
+
+            // Tela principal
+            Route::get('/', [EstoqueUniqueController::class, 'create'])
+                ->name('index');
+
+            // Lançar (POST)
+            Route::post('/lancar', [EstoqueUniqueController::class, 'store'])
+                ->name('store');
+
+            // Galpões por depósito
+            Route::get('/depositos/{id}/galpoes', [EstoqueUniqueController::class, 'galpoesPorDeposito'])
+                ->name('galpoes');
+
+            // Locais por galpão
+            Route::get('/galpoes/{id}/locais', [EstoqueUniqueController::class, 'locaisPorGalpao'])
+                ->name('locais');
+
+        });
+
+
+
         // futuras rotas internas
         // Route::get('/entradas', ...)->name('entradas.index');
         // Route::get('/transferencias', ...)->name('transferencias.index');

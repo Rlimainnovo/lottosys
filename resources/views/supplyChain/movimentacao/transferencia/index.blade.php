@@ -57,7 +57,7 @@
             transfGalpoesDep: @json(route('estoque.transferencias.galpoes_por_deposito', ['depositoId' => '__ID__'])),
             transfLocaisGalp: @json(route('estoque.transferencias.locais_por_galpao', ['galpaoId' => '__ID__'])),
 
-            transfHistorico: @json(route('estoque.transferencias.historico_produto')),
+            transfHistorico: null,
 
             transfNoteiros: @json(route('estoque.transferencias.noteiros')),
             transfNoteirosEndereco: @json(route('estoque.transferencias.noteiros_por_endereco')),

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Supplychain;
 use App\Http\Controllers\Controller;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
@@ -21,13 +22,13 @@ class TransferenciasController extends Controller
     private string $tblProdImgs   = 'produto_imagens';
 
     private string $tblProdNoteiros = 'produto_noteiros';
+    private string $tblMovNoteiros  = 'movimentacao_noteiros';
     private string $colNoteiro      = 'id_noteiro';
 
     private array $depositosConsumo = [4, 7];
     private int $depExcecao = 4;
     private int $galpExcecao = 9;
 
-    // ✅ views (ajuste aqui se o seu path for outro)
     private string $viewFull    = 'supplyChain.movimentacao.transferencia.index';
     private string $viewPartial = 'estoque.transferencias.partials.index';
 
@@ -67,6 +68,23 @@ class TransferenciasController extends Controller
             'created_at' => now(),
             'updated_at' => now(),
         ]);
+    }
+
+    private function findDuplicates(array $arr): array
+    {
+        $arr = array_map('strval', $arr);
+        $counts = array_count_values($arr);
+        $dups = [];
+        foreach ($counts as $k => $c) {
+            if ($c > 1) $dups[] = $k;
+        }
+        return $dups;
+    }
+
+    /** ✅ grava histórico em movimentacao_noteiros (batendo com sua tabela) */
+    private function logMovNoteiro(array $row): void
+    {
+        DB::table($this->tblMovNoteiros)->insert($row);
     }
 
     public function listarDepositos()
@@ -158,7 +176,6 @@ class TransferenciasController extends Controller
             ->where('pn.deposito_id', $depId)
             ->where('pn.galpao_id', $galpId)
             ->where('pn.local_id',  $localId)
-            // ✅ mantém compatível com o JS e com o STORE (que agora aceita os dois)
             ->whereIn('pn.status', ['em_estoque', 'disponivel'])
             ->when($q !== '', fn($w) => $w->where('pn.' . $this->colNoteiro, 'like', "%{$q}%"))
             ->orderBy('pn.' . $this->colNoteiro)
@@ -267,6 +284,7 @@ class TransferenciasController extends Controller
 
     public function resumoProduto(Request $r)
     {
+        // (mantido igual ao seu; sem alterações)
         $produtoId = (int)$r->get('produto_id');
         $dtIni     = $this->normalizeDate($r->get('dt_ini'));
         $dtFim     = $this->normalizeDate($r->get('dt_fim'));
@@ -475,11 +493,21 @@ class TransferenciasController extends Controller
         $endDest   = (int)($data['endereco_destino']  ?? 0);
         $galpDest  = (int)($data['galpao_destino_id'] ?? 0);
 
+        // -------- noteiros (compat com JS) --------
         $noteiroIds = [];
         if ($r->has('noteiro_ids')) $noteiroIds = (array)$r->input('noteiro_ids', []);
         elseif ($r->filled('noteiro_id')) $noteiroIds = [(string)$r->input('noteiro_id')];
 
-        $noteiroIds = array_values(array_unique(array_filter(array_map('strval', $noteiroIds))));
+        $noteiroIds = array_values(array_filter(array_map(fn($x) => trim((string)$x), $noteiroIds)));
+
+        $dup = $this->findDuplicates($noteiroIds);
+        if (!empty($dup)) {
+            return response()->json([
+                'ok' => false,
+                'message' => 'Existem IDs únicos duplicados na lista.',
+                'duplicates' => $dup,
+            ], 422);
+        }
 
         $temControleNoteiro = DB::table($this->tblProdNoteiros)->where('produto_id', $produtoId)->exists();
         if ($temControleNoteiro && empty($noteiroIds)) {
@@ -523,101 +551,175 @@ class TransferenciasController extends Controller
             ], 422);
         }
 
-        $noteirosRows = collect();
-        if (!empty($noteiroIds)) {
-            $noteirosRows = DB::table($this->tblProdNoteiros . ' as pn')
-                ->select('pn.id', DB::raw('pn.' . $this->colNoteiro . ' as id_noteiro'), 'pn.local_id', 'pn.status')
-                ->where('pn.produto_id', $produtoId)
-                ->whereIn('pn.' . $this->colNoteiro, $noteiroIds)
-                ->get();
-
-            if ($noteirosRows->count() !== count($noteiroIds)) {
-                return response()->json(['ok' => false, 'message' => 'Um ou mais noteiros informados não pertencem ao produto.'], 422);
-            }
-
-            foreach ($noteirosRows as $pn) {
-                if ((int)$pn->local_id !== (int)$localOrig) {
-                    return response()->json(['ok' => false, 'message' => "O noteiro {$pn->id_noteiro} não está no endereço de origem selecionado."], 422);
-                }
-
-                // ✅ CORREÇÃO: aceitar "disponivel" também (alinhado com noteirosPorEndereco)
-                $status = strtolower((string)$pn->status);
-                if ($status && !in_array($status, ['em_estoque', 'disponivel'], true)) {
-                    return response()->json(['ok' => false, 'message' => "O noteiro {$pn->id_noteiro} não está elegível (status atual: {$pn->status})."], 422);
-                }
-            }
-        }
-
         // ✅ define tipo no destino
         if ((int)$dest->dep === 4 && (int)$dest->galpao === 9) $tipoDest = 'TE';
         elseif (in_array((int)$dest->dep, [4, 7], true)) $tipoDest = 'S';
         else $tipoDest = 'TE';
 
         $now = now();
+        $userId = Auth::id();
 
         DB::beginTransaction();
         try {
-            if ($noteirosRows->isNotEmpty()) {
-                foreach ($noteirosRows as $pn) {
-                    $idUnico = (string)$pn->id_noteiro;
 
-                    DB::table($this->tblLanc)->insertGetId([
+            if (!empty($noteiroIds)) {
+
+                // ✅ trava noteiros (concorrência)
+                $noteiros = DB::table($this->tblProdNoteiros . ' as pn')
+                    ->select([
+                        'pn.id',
+                        'pn.produto_id',
+                        DB::raw('pn.' . $this->colNoteiro . ' as id_noteiro'),
+                        'pn.status',
+                        'pn.deposito_id',
+                        'pn.galpao_id',
+                        'pn.local_id',
+                        'pn.entrada_lancamento_id',
+                        'pn.saida_lancamento_id',
+                        'pn.ultimo_lancamento_id',
+                    ])
+                    ->where('pn.produto_id', $produtoId)
+                    ->whereIn('pn.' . $this->colNoteiro, $noteiroIds)
+                    ->lockForUpdate()
+                    ->get()
+                    ->keyBy('id_noteiro');
+
+                if ($noteiros->count() !== count($noteiroIds)) {
+                    return response()->json(['ok' => false, 'message' => 'Um ou mais noteiros informados não pertencem ao produto.'], 422);
+                }
+
+                foreach ($noteiroIds as $idUnico) {
+                    $pn = $noteiros[$idUnico];
+
+                    if ((int)$pn->local_id !== (int)$localOrig) {
+                        return response()->json(['ok' => false, 'message' => "O noteiro {$idUnico} não está no endereço de origem selecionado."], 422);
+                    }
+
+                    $statusAtual = strtolower((string)$pn->status);
+                    if ($statusAtual && !in_array($statusAtual, ['em_estoque', 'disponivel'], true)) {
+                        return response()->json(['ok' => false, 'message' => "O noteiro {$idUnico} não está elegível (status atual: {$pn->status})."], 422);
+                    }
+
+                    // 1) TS (saída do endereço de origem)
+                    $tsId = DB::table($this->tblLanc)->insertGetId([
                         'produto_id'          => $produtoId,
-                        'deposito_id'         => $orig->dep,
-                        'galpao_id'           => $orig->galpao,
-                        'local_id'            => $localOrig,
+                        'deposito_id'         => (int)$orig->dep,
+                        'galpao_id'           => (int)$orig->galpao,
+                        'local_id'            => (int)$localOrig,
                         'tipo'                => 'TS',
                         'qtd'                 => 1,
                         'data_movimento'      => $dataMov,
                         'obc_lanc'            => $obs,
-                        'transfer_dest_local' => $localDest,
+                        'transfer_dest_local' => (int)$localDest,
                         'noteiro_id'          => $idUnico,
                         'autoriza'            => 1,
                         'created_at'          => $now,
                         'updated_at'          => $now,
                     ]);
 
-                    $teId = DB::table($this->tblLanc)->insertGetId([
+                    // 2) TE ou S (entrada no destino / consumo)
+                    $destLancId = DB::table($this->tblLanc)->insertGetId([
                         'produto_id'            => $produtoId,
-                        'deposito_id'           => $dest->dep,
-                        'galpao_id'             => $dest->galpao,
-                        'local_id'              => $localDest,
+                        'deposito_id'           => (int)$dest->dep,
+                        'galpao_id'             => (int)$dest->galpao,
+                        'local_id'              => (int)$localDest,
                         'tipo'                  => $tipoDest,
                         'qtd'                   => 1,
                         'data_movimento'        => $dataMov,
                         'obc_lanc'              => $obs,
-                        'transfer_origem_local' => $localOrig,
+                        'transfer_origem_local' => (int)$localOrig,
                         'noteiro_id'            => $idUnico,
                         'autoriza'              => 1,
                         'created_at'            => $now,
                         'updated_at'            => $now,
                     ]);
 
-                    $novoStatus = ($tipoDest === 'S') ? 'baixado' : 'em_estoque';
+                    $statusAnterior = $pn->status ?: 'em_estoque';
+                    $statusNovo     = ($tipoDest === 'S') ? 'baixado' : 'em_estoque';
+
+                    // 3) Histórico TS
+                    $this->logMovNoteiro([
+                        'produto_noteiro_id' => (int)$pn->id,
+                        'produto_id'         => $produtoId,
+                        'id_noteiro'         => $idUnico,
+                        'tipo'               => 'TS',
+                        'status_anterior'    => $statusAnterior,
+                        'status_novo'        => $statusAnterior,
+                        'orig_deposito_id'   => (int)$orig->dep,
+                        'orig_galpao_id'     => (int)$orig->galpao,
+                        'orig_local_id'      => (int)$localOrig,
+                        'dest_deposito_id'   => (int)$dest->dep,
+                        'dest_galpao_id'     => (int)$dest->galpao,
+                        'dest_local_id'      => (int)$localDest,
+                        'lancamento_id'      => (int)$tsId,
+                        'user_id'            => $userId,
+                        'data_movimento'     => $dataMov,
+                        'obs'                => $obs,
+                        'created_at'         => $now,
+                        'updated_at'         => $now,
+                    ]);
+
+                    // 4) Histórico TE ou S
+                    $this->logMovNoteiro([
+                        'produto_noteiro_id' => (int)$pn->id,
+                        'produto_id'         => $produtoId,
+                        'id_noteiro'         => $idUnico,
+                        'tipo'               => $tipoDest,
+                        'status_anterior'    => $statusAnterior,
+                        'status_novo'        => $statusNovo,
+                        'orig_deposito_id'   => (int)$orig->dep,
+                        'orig_galpao_id'     => (int)$orig->galpao,
+                        'orig_local_id'      => (int)$localOrig,
+                        'dest_deposito_id'   => (int)$dest->dep,
+                        'dest_galpao_id'     => (int)$dest->galpao,
+                        'dest_local_id'      => (int)$localDest,
+                        'lancamento_id'      => (int)$destLancId,
+                        'user_id'            => $userId,
+                        'data_movimento'     => $dataMov,
+                        'obs'                => $obs,
+                        'created_at'         => $now,
+                        'updated_at'         => $now,
+                    ]);
+
+                    // 5) Estado atual em produto_noteiros (+ campos úteis)
+                    // - entrada_lancamento_id: não mexe aqui (transfer não é entrada)
+                    // - saida_lancamento_id: setar quando consumo
+                    // - ultimo_lancamento_id: sempre setar
+                    $update = [
+                        'status'              => $statusNovo,
+                        'lancamento_id'       => (int)$destLancId,     // “último evento” (mantém compat)
+                        'ultimo_lancamento_id'=> (int)$destLancId,
+                        'updated_at'          => $now,
+                    ];
+
+                    if ($tipoDest === 'S') {
+                        $update['saida_lancamento_id'] = (int)$destLancId;
+                        $update['deposito_id'] = null;
+                        $update['galpao_id']   = null;
+                        $update['local_id']    = null;
+                    } else {
+                        $update['deposito_id'] = (int)$dest->dep;
+                        $update['galpao_id']   = (int)$dest->galpao;
+                        $update['local_id']    = (int)$localDest;
+                    }
 
                     DB::table($this->tblProdNoteiros)
-                        ->where('produto_id', $produtoId)
-                        ->where($this->colNoteiro, $idUnico)
-                        ->update([
-                            'deposito_id'   => $dest->dep,
-                            'galpao_id'     => $dest->galpao,
-                            'local_id'      => $localDest,
-                            'lancamento_id' => $teId,
-                            'status'        => $novoStatus,
-                            'updated_at'    => $now,
-                        ]);
+                        ->where('id', (int)$pn->id)
+                        ->update($update);
                 }
+
             } else {
+                // Produto sem controle por noteiro → mantém como estava
                 DB::table($this->tblLanc)->insertGetId([
                     'produto_id'          => $produtoId,
-                    'deposito_id'         => $orig->dep,
-                    'galpao_id'           => $orig->galpao,
-                    'local_id'            => $localOrig,
+                    'deposito_id'         => (int)$orig->dep,
+                    'galpao_id'           => (int)$orig->galpao,
+                    'local_id'            => (int)$localOrig,
                     'tipo'                => 'TS',
                     'qtd'                 => (float)$qtdReq,
                     'data_movimento'      => $dataMov,
                     'obc_lanc'            => $obs,
-                    'transfer_dest_local' => $localDest,
+                    'transfer_dest_local' => (int)$localDest,
                     'noteiro_id'          => null,
                     'autoriza'            => 1,
                     'created_at'          => $now,
@@ -626,14 +728,14 @@ class TransferenciasController extends Controller
 
                 DB::table($this->tblLanc)->insertGetId([
                     'produto_id'            => $produtoId,
-                    'deposito_id'           => $dest->dep,
-                    'galpao_id'             => $dest->galpao,
-                    'local_id'              => $localDest,
+                    'deposito_id'           => (int)$dest->dep,
+                    'galpao_id'             => (int)$dest->galpao,
+                    'local_id'              => (int)$localDest,
                     'tipo'                  => $tipoDest,
                     'qtd'                   => (float)$qtdReq,
                     'data_movimento'        => $dataMov,
                     'obc_lanc'              => $obs,
-                    'transfer_origem_local' => $localOrig,
+                    'transfer_origem_local' => (int)$localOrig,
                     'noteiro_id'            => null,
                     'autoriza'              => 1,
                     'created_at'            => $now,
@@ -643,6 +745,7 @@ class TransferenciasController extends Controller
 
             DB::commit();
             return response()->json(['ok' => true, 'message' => 'Transferência concluída.']);
+
         } catch (\Throwable $e) {
             DB::rollBack();
             report($e);
@@ -650,174 +753,12 @@ class TransferenciasController extends Controller
         }
     }
 
+    // Você disse que pretende remover da tela — deixei, mas pode apagar depois.
     public function historicoProduto(Request $r)
     {
-        $produtoId = (int)$r->get('produto_id');
-
-        $dtIni     = $this->normalizeDate($r->get('dt_ini'));
-        $dtFim     = $this->normalizeDate($r->get('dt_fim'));
-
-        $noteiroId = trim((string)$r->get('noteiro_id', ''));
-
-        $perPage = max(1, (int)$r->get('per_page', 50));
-        $page    = max(1, (int)$r->get('page', 1));
-
-        if (!$produtoId && $noteiroId !== '') {
-            $produtoId = (int)DB::table($this->tblProdNoteiros)
-                ->where($this->colNoteiro, $noteiroId)
-                ->value('produto_id');
-        }
-
-        if (!$produtoId) {
-            return response()->json(['ok' => false, 'message' => 'Informe um produto ou um ID único válido.'], 422);
-        }
-
-        if ($produtoId && $noteiroId !== '') {
-            $ok = DB::table($this->tblProdNoteiros)
-                ->where('produto_id', $produtoId)
-                ->where($this->colNoteiro, $noteiroId)
-                ->exists();
-
-            if (!$ok) {
-                return response()->json(['ok' => false, 'message' => 'O ID único informado não pertence ao produto.'], 422);
-            }
-        }
-
-        // ============================================================
-        // 1) HISTÓRICO POR ID ÚNICO (SEM PAGINAÇÃO)
-        // ============================================================
-        if ($noteiroId !== '') {
-            $q = DB::table($this->tblLanc . ' as le')
-                ->join($this->tblLocais . ' as l', 'l.id', '=', 'le.local_id')
-                ->join($this->tblGalpoes . ' as g', 'g.id', '=', 'l.galpao_id')
-                ->join($this->tblDepositos . ' as d', 'd.id', '=', 'g.deposito_id')
-                ->leftJoin($this->tblProdNoteiros . ' as pn', 'pn.lancamento_id', '=', 'le.id')
-                ->where('le.produto_id', $produtoId)
-                ->where('le.autoriza', 1)
-                ->where(function ($x) use ($noteiroId) {
-                    $x->where('le.noteiro_id', $noteiroId)
-                        ->orWhere('pn.' . $this->colNoteiro, $noteiroId);
-                });
-
-            if ($dtIni) $q->whereDate('le.created_at', '>=', $dtIni);
-            if ($dtFim) $q->whereDate('le.created_at', '<=', $dtFim);
-
-            $rows = $q->select([
-                    'le.id',
-                    'le.tipo',
-                    'le.qtd',
-                    'le.created_at',
-                    'le.data_movimento',
-                    'le.noteiro_id',
-                    'le.obc_lanc',
-                    'd.nome as deposito',
-                    'g.nome as galpao',
-                    DB::raw("COALESCE(l.rua,'-') as rua"),
-                    DB::raw("COALESCE(l.local,'-') as local"),
-                    DB::raw("COALESCE(pn.{$this->colNoteiro}, le.noteiro_id) as id_unico"),
-                ])
-                ->orderByRaw('le.created_at is null asc')
-                ->orderByDesc('le.created_at')
-                ->orderByDesc('le.id')
-                ->get();
-
-            $out = [];
-            foreach ($rows as $r0) {
-                $out[] = [
-                    'hora'     => $r0->created_at ? Carbon::parse($r0->created_at)->format('Y-m-d H:00:00') : null,
-                    'data'     => $r0->created_at ? Carbon::parse($r0->created_at)->format('d/m/Y H:i') : null,
-                    'operacao' => $r0->tipo,
-                    'tipo'     => $r0->tipo,
-                    'deposito' => $r0->deposito,
-                    'galpao'   => $r0->galpao,
-                    'rua'      => $r0->rua,
-                    'local'    => $r0->local,
-                    'id_unico' => $r0->id_unico ?: null,
-                    'entrada'  => in_array($r0->tipo, ['E', 'TE'], true) ? (float)$r0->qtd : null,
-                    'saida'    => in_array($r0->tipo, ['S', 'TS'], true) ? (float)$r0->qtd : null,
-                ];
-            }
-
-            return response()->json([
-                'ok'        => true,
-                'historico' => $out,
-                'filtros'   => [
-                    'noteiro_id' => $noteiroId,
-                    'dt_ini'     => $dtIni ?: null,
-                    'dt_fim'     => $dtFim ?: null,
-                ]
-            ]);
-        }
-
-        // ============================================================
-        // 2) HISTÓRICO DO PRODUTO (PAGINADO)
-        // ============================================================
-        $base = DB::table($this->tblLanc . ' as le')
-            ->join($this->tblLocais . ' as l', 'l.id', '=', 'le.local_id')
-            ->join($this->tblGalpoes . ' as g', 'g.id', '=', 'l.galpao_id')
-            ->join($this->tblDepositos . ' as d', 'd.id', '=', 'g.deposito_id')
-            ->leftJoin($this->tblProdNoteiros . ' as pn', 'pn.lancamento_id', '=', 'le.id')
-            ->where('le.produto_id', $produtoId)
-            ->where('le.autoriza', 1);
-
-        if ($dtIni) $base->whereDate('le.created_at', '>=', $dtIni);
-        if ($dtFim) $base->whereDate('le.created_at', '<=', $dtFim);
-
-        $total = (clone $base)->count();
-
-        $rows = (clone $base)
-            ->select([
-                'le.id',
-                'le.tipo',
-                'le.qtd',
-                'le.created_at',
-                'le.data_movimento',
-                'le.noteiro_id',
-                'le.obc_lanc',
-                'd.nome as deposito',
-                'g.nome as galpao',
-                DB::raw("COALESCE(l.rua,'-') as rua"),
-                DB::raw("COALESCE(l.local,'-') as local"),
-                DB::raw("COALESCE(pn.{$this->colNoteiro}, le.noteiro_id) as id_unico"),
-            ])
-            ->orderByRaw('le.created_at is null asc')
-            ->orderByDesc('le.created_at')
-            ->orderByDesc('le.id')
-            ->offset(($page - 1) * $perPage)
-            ->limit($perPage)
-            ->get();
-
-        $out = [];
-        foreach ($rows as $r0) {
-            $out[] = [
-                'hora'     => $r0->created_at ? Carbon::parse($r0->created_at)->format('Y-m-d H:00:00') : null,
-                'data'     => $r0->created_at ? Carbon::parse($r0->created_at)->format('d/m/Y H:i') : null,
-                'operacao' => $r0->tipo,
-                'tipo'     => $r0->tipo,
-                'deposito' => $r0->deposito,
-                'galpao'   => $r0->galpao,
-                'rua'      => $r0->rua,
-                'local'    => $r0->local,
-                'id_unico' => $r0->id_unico ?: null,
-                'entrada'  => in_array($r0->tipo, ['E', 'TE'], true) ? (float)$r0->qtd : null,
-                'saida'    => in_array($r0->tipo, ['S', 'TS'], true) ? (float)$r0->qtd : null,
-            ];
-        }
-
         return response()->json([
-            'ok'        => true,
-            'historico' => $out,
-            'pagination' => [
-                'page'      => $page,
-                'per_page'  => $perPage,
-                'total'     => $total,
-                'last_page' => (int)ceil($total / $perPage),
-            ],
-            'filtros' => [
-                'noteiro_id' => null,
-                'dt_ini'     => $dtIni ?: null,
-                'dt_fim'     => $dtFim ?: null,
-            ]
-        ]);
+            'ok' => false,
+            'message' => 'Histórico será removido desta tela.'
+        ], 410);
     }
 }

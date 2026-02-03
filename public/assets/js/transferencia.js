@@ -5,6 +5,7 @@
 // ✅ AJUSTE: obs/motivo agora usa #obs_transfer (se existir) e cai no motivo do select como fallback
 // ✅ AJUSTE: validação mínima (>=3) para evitar 422 no backend quando obs vier vazio/curto
 // ✅ AJUSTE: limpa #obs_transfer no limpar modal e após transferir
+// ✅ AJUSTE (controller): historicoProduto atualmente retorna 410 (removido) → JS não quebra e desliga histórico automaticamente
 
 ;(function ($, window, document) {
   "use strict";
@@ -189,7 +190,6 @@
   let BOUND = false;
 
   async function loadParcial(force = false) {
-    // ⚠️ No layout NOVO o HTML já vem renderizado. Só usa parcial se existir TARGET + rota index + e não tiver inputs ainda.
     const TARGET = getTargetSelector();
     if (!TARGET || !R.index) return;
 
@@ -254,6 +254,18 @@
     const $histNext  = $('#hist_next');
     const $histInfo  = $('#hist_info');
     const $histPerPg = $('#hist_per_page');
+
+    // ✅ histórico é opcional (controller atualmente retorna 410)
+    let HIST_ENABLED = !!(R.historicoProduto && $cardHistorico.length && $tblHistBody.length);
+
+    function disableHistoricoUI(msg) {
+      HIST_ENABLED = false;
+      if ($tblHistBody.length) {
+        $tblHistBody.html(`<tr><td colspan="9" class="text-center text-muted">${msg || 'Histórico desativado nesta tela.'}</td></tr>`);
+      }
+      if ($histPager.length) $histPager.hide();
+      if ($cardHistorico.length) $cardHistorico.addClass('d-none'); // você disse que vai remover
+    }
 
     let HIST = {
       page: 1,
@@ -439,7 +451,7 @@
     function selectProduto(p) {
       if (!p) return;
       const sku  = (p.sku ?? '') + '';
-      const nome = (p.nome_descricao ?? '') + '';
+      const nome = (p.nome_descricao ?? p.nome ?? '') + '';
       const nick = (p.apelido ?? '') + '';
       const rotulo = nick || nome || sku || p.id;
 
@@ -461,7 +473,7 @@
 
       items.forEach(p => {
         const sku  = (p.sku ?? '') + '';
-        const nome = (p.nome_descricao ?? '') + '';
+        const nome = (p.nome_descricao ?? p.nome ?? '') + '';
         const nick = (p.apelido ?? '') + '';
 
         const $btn = $('<button/>', {
@@ -896,7 +908,7 @@
     }
 
     // ============================
-    //  HISTÓRICO
+    //  HISTÓRICO (OPCIONAL)
     // ============================
     function opMetaFrom(r) {
       const raw = (r.operacao ?? r.tipo ?? '').toString().trim();
@@ -935,7 +947,7 @@
           <td>${r.galpao ?? ''}</td>
           <td>${r.rua ?? '-'}</td>
           <td>${r.local ?? '-'}</td>
-          <td>${r.id_unico ?? '-'}</td>
+          <td>${r.id_unico ?? r.noteiro_id ?? '-'}</td>
           <td class="text-end">${(r.entrada != null) ? nf3.format(+r.entrada) : ''}</td>
           <td class="text-end">${(r.saida != null) ? nf3.format(+r.saida) : ''}</td>
         `;
@@ -955,7 +967,8 @@
     }
 
     async function loadHistoricoPage({ page, per_page, produto_id, noteiro_id, dt_ini, dt_fim } = {}) {
-      if (!R.historicoProduto) return;
+      if (!HIST_ENABLED) return;
+      if (!R.historicoProduto) { disableHistoricoUI('Histórico não configurado.'); return; }
 
       const nId = (noteiro_id || '').toString().trim();
       HIST.noteiroMode = !!nId;
@@ -976,29 +989,51 @@
 
       $tblHistBody.html('<tr><td colspan="9" class="text-center">Carregando…</td></tr>');
 
-      histReqCtrl?.abort?.();
-      histReqCtrl = getJson(hUrl.toString());
-      const hj = await histReqCtrl;
+      try {
+        histReqCtrl?.abort?.();
+        histReqCtrl = getJson(hUrl.toString());
+        const hj = await histReqCtrl;
 
-      if (!hj?.ok) throw new Error(hj?.message || 'Erro ao carregar histórico.');
-      renderHistorico(hj.historico || []);
+        // ✅ controller atual: retorna {ok:false, message:"..."} com HTTP 410 (mas aqui não temos status)
+        if (hj && typeof hj === 'object' && hj.ok === false) {
+          const msg = String(hj.message || '').toLowerCase();
+          if (msg.includes('remov') || msg.includes('410') || msg.includes('histó') || msg.includes('historico')) {
+            disableHistoricoUI(hj.message || 'Histórico removido desta tela.');
+            return;
+          }
+          throw new Error(hj.message || 'Erro ao carregar histórico.');
+        }
 
-      if (HIST.noteiroMode) {
-        HIST.page = 1;
-        HIST.last_page = 1;
-        HIST.total = (hj.historico || []).length;
-      } else {
-        const pg = hj.pagination || {};
-        HIST.page = parseInt(pg.page || HIST.page, 10) || 1;
-        HIST.per_page = parseInt(pg.per_page || HIST.per_page, 10) || HIST.per_page;
-        HIST.total = parseInt(pg.total || 0, 10) || 0;
-        HIST.last_page = parseInt(pg.last_page || 1, 10) || 1;
+        // Se vier string/html/texto, desliga (rota não é mais usada)
+        if (typeof hj === 'string') {
+          disableHistoricoUI('Histórico removido desta tela.');
+          return;
+        }
+
+        if (!hj?.ok) throw new Error(hj?.message || 'Erro ao carregar histórico.');
+        renderHistorico(hj.historico || []);
+
+        if (HIST.noteiroMode) {
+          HIST.page = 1;
+          HIST.last_page = 1;
+          HIST.total = (hj.historico || []).length;
+        } else {
+          const pg = hj.pagination || {};
+          HIST.page = parseInt(pg.page || HIST.page, 10) || 1;
+          HIST.per_page = parseInt(pg.per_page || HIST.per_page, 10) || HIST.per_page;
+          HIST.total = parseInt(pg.total || 0, 10) || 0;
+          HIST.last_page = parseInt(pg.last_page || 1, 10) || 1;
+        }
+        updateHistPagerUI();
+      } catch (e) {
+        console.warn('Histórico desativado:', e?.message || e);
+        disableHistoricoUI('Histórico removido desta tela.');
       }
-      updateHistPagerUI();
     }
 
     if ($histPrev.length) {
       $histPrev.on('click.tp', async () => {
+        if (!HIST_ENABLED) return;
         if (HIST.noteiroMode || HIST.page <= 1) return;
         await loadHistoricoPage({
           page: HIST.page - 1,
@@ -1012,6 +1047,7 @@
     }
     if ($histNext.length) {
       $histNext.on('click.tp', async () => {
+        if (!HIST_ENABLED) return;
         if (HIST.noteiroMode || HIST.page >= HIST.last_page) return;
         await loadHistoricoPage({
           page: HIST.page + 1,
@@ -1025,6 +1061,7 @@
     }
     if ($histPerPg.length) {
       $histPerPg.on('change.tp', async () => {
+        if (!HIST_ENABLED) return;
         if (HIST.noteiroMode) return;
         const per = parseInt($histPerPg.val() || '50', 10) || 50;
         await loadHistoricoPage({
@@ -1210,7 +1247,7 @@
       if ($dtFim.val()) url.searchParams.set('dt_fim', $dtFim.val());
 
       $tblResumoBody.html('<tr><td colspan="11" class="text-center">Carregando…</td></tr>');
-      $tblHistBody.html('<tr><td colspan="9" class="text-center">Carregando…</td></tr>');
+      if (HIST_ENABLED) $tblHistBody.html('<tr><td colspan="9" class="text-center">Carregando…</td></tr>');
       lockBtn($btnBuscar);
 
       try {
@@ -1245,7 +1282,8 @@
         await carregarDepositos();
         applyQtdMode();
 
-        if (R.historicoProduto) {
+        // ✅ histórico: tenta, mas se estiver removido (410), desliga sem quebrar
+        if (HIST_ENABLED) {
           HIST.page = 1;
           HIST.per_page = parseInt($histPerPg.val() || String(HIST.per_page || 50), 10) || 50;
 
@@ -1257,18 +1295,16 @@
             dt_ini: $dtIni.val() || '',
             dt_fim: $dtFim.val() || ''
           });
-        } else {
-          $tblHistBody.html('<tr><td colspan="9" class="text-center text-muted">Rota histórico não configurada.</td></tr>');
-          if ($histPager.length) $histPager.hide();
         }
 
         $cardResumo.removeClass('d-none');
-        $cardHistorico.removeClass('d-none');
+        // histórico só aparece se estiver habilitado (mas você disse que vai remover)
+        if (HIST_ENABLED) $cardHistorico.removeClass('d-none');
       } catch (err) {
         if (err?.name !== 'AbortError') {
           console.error(err);
           $tblResumoBody.html('<tr><td colspan="11" class="text-center text-danger">Falha ao carregar resumo.</td></tr>');
-          $tblHistBody.html('<tr><td colspan="9" class="text-center text-danger">Falha ao carregar histórico.</td></tr>');
+          if (HIST_ENABLED) $tblHistBody.html('<tr><td colspan="9" class="text-center text-danger">Falha ao carregar histórico.</td></tr>');
           setFooterTotalsFromResumo({ ent_e: 0, ent_te: 0, sai_s: 0, sai_ts: 0, reservado: 0, disponivel: 0 });
           $('#dep8_hint').addClass('d-none');
           if ($histPager.length) $histPager.hide();
@@ -1292,9 +1328,9 @@
       lastSearchNoteiroHasStock = false;
 
       $cardResumo.addClass('d-none');
-      $cardHistorico.addClass('d-none');
+      if ($cardHistorico.length) $cardHistorico.addClass('d-none');
       $tblResumoBody.empty();
-      $tblHistBody.empty();
+      if ($tblHistBody.length) $tblHistBody.empty();
       $('#dep8_hint').addClass('d-none');
 
       if ($histPager.length) $histPager.hide();
@@ -1324,7 +1360,7 @@
           ? $('#motivo_transfer').find('option:selected').text().trim()
           : '') || '';
 
-        // ✅ AJUSTE: obs do textarea (se existir) tem prioridade, senão usa o motivo do select
+        // ✅ obs do textarea (se existir) tem prioridade
         const obsExtra = ($obsTransfer.length ? String($obsTransfer.val() || '').trim() : '');
         const obsFinal = obsExtra || motivoTexto;
 
@@ -1363,10 +1399,14 @@
 
         if (payload.qtd <= 0) throw new Error('Informe uma quantidade válida ou selecione IDs únicos.');
 
-        // ✅ AJUSTE: validação mínima (evita 422 se backend exigir min:3)
+        // ✅ validação mínima (backend: required|min:3|max:500)
         if (!payload.obs || payload.obs.length < 3) {
           ($obsTransfer.length ? $obsTransfer : $('#motivo_transfer')).focus();
           throw new Error('Informe o motivo/observação da transferência (mín. 3 caracteres).');
+        }
+        if (payload.obs.length > 500) {
+          ($obsTransfer.length ? $obsTransfer : $('#motivo_transfer')).focus();
+          throw new Error('Observação muito longa (máx. 500 caracteres).');
         }
 
         const mesmaLocal = payload.endereco_origem && payload.endereco_destino && (payload.endereco_origem === payload.endereco_destino);
@@ -1386,7 +1426,7 @@
         $('#btn_buscar').trigger('click');
 
         $('#motivo_transfer').val('');
-        if ($obsTransfer.length) $obsTransfer.val(''); // ✅ AJUSTE
+        if ($obsTransfer.length) $obsTransfer.val(''); // ✅ limpa textarea
 
         resetNoteirosModalOnly();
 
@@ -1418,7 +1458,7 @@
       $endDestino.html('<option value="">(opcional) Se vazio, usaremos/criaremos o local "GERAL".</option>');
 
       $('#motivo_transfer').val('');
-      if ($obsTransfer.length) $obsTransfer.val(''); // ✅ AJUSTE
+      if ($obsTransfer.length) $obsTransfer.val(''); // ✅ limpa textarea
       if ($dtMov.length) $dtMov.val(todayStr());
 
       resetNoteirosModalOnly();
@@ -1450,16 +1490,12 @@
   // ============================
   //  STARTUP
   // ============================
-
-  // LEGADO: tab/pill
   $(document).on('shown.bs.tab', TAB_SEL_LEGACY, () => loadParcial(false));
 
-  // LEGADO: pane ativo
   if ($(PANE_SEL_LEGACY).length && $(PANE_SEL_LEGACY).hasClass('show') && $(PANE_SEL_LEGACY).hasClass('active')) {
     loadParcial(false);
   }
 
-  // NOVO: inicia direto (sem tabs)
   $(function () {
     if ($('#busca_produto').length) {
       carregado = true;
@@ -1468,7 +1504,6 @@
       return;
     }
 
-    // se ainda não tem inputs, tenta carregar parcial (quando você usa ?partial=1)
     const TARGET = getTargetSelector();
     if (TARGET && R.index) {
       carregado = false;

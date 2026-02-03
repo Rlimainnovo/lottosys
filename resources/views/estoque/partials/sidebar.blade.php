@@ -94,6 +94,19 @@
             </a>
         </li>
 
+        {{-- Lançamento c/ ID Único --}}
+        <li class="cm-side-nav__item {{ request()->routeIs('estoque.id_unico.*') ? 'is-active' : '' }}">
+            <a href="{{ route('estoque.id_unico.index') }}" class="cm-side-nav__link">
+                <span class="cm-side-nav__icon">
+                    <i class="fa-solid fa-barcode"></i>
+                </span>
+                <span>
+                    Lançamento c/ ID Único<br>
+                    <small>Entrada / saída com serial</small>
+                </span>
+            </a>
+        </li>
+
         {{-- Saída --}}
         <li class="cm-side-nav__item {{ request()->routeIs('estoque.saida.*') ? 'is-active' : '' }}">
             <a href="{{ route('estoque.saida.index') }}" class="cm-side-nav__link">
