@@ -17,7 +17,7 @@ return [
     */
 
     'tecnicos' => [
-        13, 7, // <<< troque / acrescente os IDs reais
+        13, 7, 1, // <<< troque / acrescente os IDs reais
     ],
 
     /*

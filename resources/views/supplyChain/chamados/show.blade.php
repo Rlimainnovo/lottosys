@@ -267,7 +267,7 @@
                                          data-equip-id="{{ $ch->equipamento_id ?? 0 }}"
                                          style="display:none;">
                                     </div>
-
+                                        
                                     @if ($canChangeStatus)
                                         <div class="mt-3 d-flex align-items-center gap-2" id="os-actions">
                                             @if ($osExistente)
@@ -282,16 +282,49 @@
                                                     OS gerada: {{ $osExistente->numero_os }}
                                                 </div>
                                             @elseif ($ch->precisa_os)
-                                                <button type="button" class="btn btn-sm btn-outline-warning js-gerar-os" data-id="{{ $ch->id }}">
+                                               <!-- <button type="button" class="btn btn-sm btn-outline-warning js-gerar-os" data-id="{{ $ch->id }}">
                                                     <i class="fa fa-file-invoice"></i> Gerar OS
                                                 </button>
-                                                <div id="os-info" class="small text-muted" style="display:none;"></div>
+                                                <div id="os-info" class="small text-muted" style="display:none;"></div>-->
                                             @endif
                                         </div>
                                     @endif
                                 </div>
                             </div>
                         </div>
+                        @if ($canChangeStatus && $ch->precisa_os)
+                        <fieldset class="mt-4 p-3 border rounded os-fieldset">
+                            <legend class="float-none w-auto px-2 small text-muted">
+                                Ordem de Serviço
+                            </legend>
+
+                            <div class="d-flex align-items-center gap-2">
+                                @if ($osExistente)
+                                    <a href="{{ route('supplychain.chamados.ordens.print', ['id' => $osExistente->id]) }}"
+                                       target="_blank"
+                                       class="btn btn-sm btn-outline-primary">
+                                        <i class="fa fa-print"></i>
+                                        Imprimir OS
+                                        <span class="text-monospace">{{ $osExistente->numero_os }}</span>
+                                    </a>
+
+                                    <span class="small text-muted">
+                                        OS gerada
+                                    </span>
+                                @else
+                                    <button type="button"
+                                            class="btn btn-sm btn-outline-warning js-gerar-os"
+                                            data-id="{{ $ch->id }}">
+                                        <i class="fa fa-file-invoice"></i>
+                                        Gerar OS
+                                    </button>
+
+                                    <span id="os-info" class="small text-muted"></span>
+                                @endif
+                            </div>
+                        </fieldset>
+                    @endif
+
                     </div>
 
                     {{-- COMENTÁRIOS --}}
