@@ -61,6 +61,6 @@
 
 @if ($rows->hasPages())
     <div class="d-flex justify-content-end mt-3">
-        {{ $rows->onEachSide(1)->links() }}
+        {{ $rows->onEachSide(1)->links('pagination::bootstrap-5') }}
     </div>
 @endif

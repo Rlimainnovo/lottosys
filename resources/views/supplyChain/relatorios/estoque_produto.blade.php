@@ -1,4 +1,4 @@
-@php
+<!--@php-->
     // Se o controller não passar $isAjax, decide aqui pela flag ?partial=1
     $isAjax = $isAjax ?? request()->boolean('partial');
 @endphp

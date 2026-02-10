@@ -7,6 +7,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Carbon;
 
+
 class RelatoriosEstoqueController extends Controller
 {
     /**
@@ -93,7 +94,7 @@ class RelatoriosEstoqueController extends Controller
             fclose($handle);
         }, $nomeArquivo, [
             'Content-Type' => 'text/csv; charset=UTF-8',
-            'Content-Disposition' => 'attachment; filename="' . $nomeArquivo . '"',
+//            'Content-Disposition' => 'attachment; filename="' . $nomeArquivo . '"',
         ]);
     }
 
