@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Facades\URL;
+use Illuminate\Support\Str;
 
 class TransferenciasController extends Controller
 {
@@ -25,17 +26,51 @@ class TransferenciasController extends Controller
     private string $tblMovNoteiros  = 'movimentacao_noteiros';
     private string $colNoteiro      = 'id_noteiro';
 
+    /**
+     * Depósitos de consumo (regra geral: não pode transferir PARA eles).
+     * Saída (S) será via Chamado/Pedido de Saída.
+     *
+     * ✅ EXCEÇÃO (destino): Dep 4 (Manutenção) LIBERADO em TODOS os galpões.
+     * ❌ Dep 7 continua bloqueado sempre.
+     */
     private array $depositosConsumo = [4, 7];
-    private int $depExcecao = 4;
+    private int $depDestinoExcecao  = 4;
+    private int $galpDestinoExcecao = 0;  // ✅ 0 = TODOS os galpões permitidos
+
+    /**
+     * Regra dos totais no RESUMO:
+     * exclui depósitos de consumo (4 e 7), exceto Dep 4 / Galpão 9 (Montagem).
+     */
+    private int $depExcecao  = 4;
     private int $galpExcecao = 9;
 
     private string $viewFull    = 'supplyChain.movimentacao.transferencia.index';
     private string $viewPartial = 'estoque.transferencias.partials.index';
 
+    // =========================================================
+    // Helpers de regra
+    // =========================================================
+
     private function entraNosTotais(int $depositoId, int $galpaoId): bool
     {
         if (!in_array($depositoId, $this->depositosConsumo, true)) return true;
         return ($depositoId === $this->depExcecao && $galpaoId === $this->galpExcecao);
+    }
+
+    private function destinoLiberado(int $depositoId, int $galpaoId): bool
+    {
+        // Regra geral: se NÃO é consumo, pode.
+        if (!in_array($depositoId, $this->depositosConsumo, true)) return true;
+
+        // Se é consumo:
+        // ✅ Dep 4: Se galpDestinoExcecao = 0, TODOS os galpões são permitidos
+        if ($depositoId === $this->depDestinoExcecao) {
+            if ($this->galpDestinoExcecao === 0) return true; // ✅ TODOS os galpões
+            return ($galpaoId === $this->galpDestinoExcecao); // Galpão específico
+        }
+
+        // ❌ Outros depósitos de consumo (ex: Dep 7) bloqueados
+        return false;
     }
 
     private function normalizeDate(?string $d): ?string
@@ -81,11 +116,28 @@ class TransferenciasController extends Controller
         return $dups;
     }
 
-    /** ✅ grava histórico em movimentacao_noteiros (batendo com sua tabela) */
+    /** ✅ grava histórico em movimentacao_noteiros */
     private function logMovNoteiro(array $row): void
     {
         DB::table($this->tblMovNoteiros)->insert($row);
     }
+
+    private function produtoImageUrl(int $produtoId): ?string
+    {
+        $caminho = DB::table($this->tblProdImgs)
+            ->where('produto_id', $produtoId)
+            ->where('principal', 1)
+            ->value('caminho');
+
+        if (!$caminho) return null;
+
+        $rel = ltrim(Storage::url('produtos/' . $produtoId . '/' . ltrim($caminho, '/')), '/');
+        return URL::to('/') . '/' . $rel;
+    }
+
+    // =========================================================
+    // Endpoints base
+    // =========================================================
 
     public function listarDepositos()
     {
@@ -185,19 +237,6 @@ class TransferenciasController extends Controller
         return response()->json(['results' => $rows]);
     }
 
-    private function produtoImageUrl(int $produtoId): ?string
-    {
-        $caminho = DB::table($this->tblProdImgs)
-            ->where('produto_id', $produtoId)
-            ->where('principal', 1)
-            ->value('caminho');
-
-        if (!$caminho) return null;
-
-        $rel = ltrim(Storage::url('produtos/' . $produtoId . '/' . ltrim($caminho, '/')), '/');
-        return URL::to('/') . '/' . $rel;
-    }
-
     public function index(Request $r)
     {
         $depositos = DB::table($this->tblDepositos)
@@ -282,9 +321,12 @@ class TransferenciasController extends Controller
         return response()->json(['results' => $results]);
     }
 
+    // =========================================================
+    // Resumo Produto (mantido como você já ajustou)
+    // =========================================================
+
     public function resumoProduto(Request $r)
     {
-        // (mantido igual ao seu; sem alterações)
         $produtoId = (int)$r->get('produto_id');
         $dtIni     = $this->normalizeDate($r->get('dt_ini'));
         $dtFim     = $this->normalizeDate($r->get('dt_fim'));
@@ -339,13 +381,17 @@ class TransferenciasController extends Controller
                 DB::raw('l.id as endereco_id'),
                 'l.rua',
                 'l.local',
-                DB::raw("COALESCE(SUM(CASE WHEN le.tipo='E'  THEN le.qtd END),0) as ent_e"),
-                DB::raw("COALESCE(SUM(CASE WHEN le.tipo='TE' THEN le.qtd END),0) as ent_te"),
-                DB::raw("COALESCE(SUM(CASE WHEN le.tipo='S'  THEN le.qtd END),0) as sai_s"),
-                DB::raw("COALESCE(SUM(CASE WHEN le.tipo='TS' THEN le.qtd END),0) as sai_ts"),
-                DB::raw("COALESCE(SUM(CASE WHEN le.tipo IN ('E','TE') THEN le.qtd END),0) as entradas_total"),
-                DB::raw("COALESCE(SUM(CASE WHEN le.tipo IN ('S','TS') THEN le.qtd END),0) as saidas_total"),
-                DB::raw("COALESCE(SUM(CASE WHEN le.tipo IN ('E','TE') THEN le.qtd WHEN le.tipo IN ('S','TS') THEN -le.qtd ELSE 0 END),0) as estoque_fisico")
+                DB::raw("COALESCE(SUM(CASE WHEN le.tipo='E'  THEN le.qtd ELSE 0 END), 0) as ent_e"),
+                DB::raw("COALESCE(SUM(CASE WHEN le.tipo='TE' THEN le.qtd ELSE 0 END), 0) as ent_te"),
+                DB::raw("COALESCE(SUM(CASE WHEN le.tipo='TS' THEN le.qtd ELSE 0 END), 0) as sai_ts"),
+                DB::raw("COALESCE(SUM(CASE WHEN le.tipo='S' AND le.transfer_origem_local IS NULL THEN le.qtd ELSE 0 END), 0) as sai_s"),
+                DB::raw("COALESCE(SUM(CASE WHEN le.tipo IN ('E','TE') THEN le.qtd ELSE 0 END), 0) as entradas_total"),
+                DB::raw("COALESCE(SUM(CASE WHEN le.tipo='TS' THEN le.qtd ELSE 0 END), 0) +
+                         COALESCE(SUM(CASE WHEN le.tipo='S' AND le.transfer_origem_local IS NULL THEN le.qtd ELSE 0 END), 0) as saidas_total"),
+                DB::raw("COALESCE(SUM(CASE WHEN le.tipo='E'  THEN le.qtd ELSE 0 END), 0) +
+                         COALESCE(SUM(CASE WHEN le.tipo='TE' THEN le.qtd ELSE 0 END), 0) -
+                         COALESCE(SUM(CASE WHEN le.tipo='TS' THEN le.qtd ELSE 0 END), 0) -
+                         COALESCE(SUM(CASE WHEN le.tipo='S' AND le.transfer_origem_local IS NULL THEN le.qtd ELSE 0 END), 0) as estoque_fisico")
             );
 
         $res = DB::table($this->tblReservas . ' as r')
@@ -414,8 +460,7 @@ class TransferenciasController extends Controller
             'enderecos'      => (int)$considerados->count(),
         ];
 
-        $showHint = $rows->contains(
-            fn($x) =>
+        $showHint = $rows->contains(fn($x) =>
             in_array((int)$x->deposito_id, $this->depositosConsumo, true) &&
             !$this->entraNosTotais((int)$x->deposito_id, (int)$x->galpao_id)
         );
@@ -435,6 +480,10 @@ class TransferenciasController extends Controller
             ],
         ]);
     }
+
+    // =========================================================
+    // Saldo disponível
+    // =========================================================
 
     protected function saldoDisponivelLocal(int $localId, int $produtoId): float
     {
@@ -462,6 +511,10 @@ class TransferenciasController extends Controller
         return (float)$fisico - (float)$reservado;
     }
 
+    // =========================================================
+    // STORE (transferência)
+    // =========================================================
+
     public function store(Request $r)
     {
         $data = $r->all();
@@ -486,7 +539,7 @@ class TransferenciasController extends Controller
         $dataMov = $this->normalizeDate($r->input('data_movimento')) ?: now()->toDateString();
 
         $produtoId = (int)$data['produto_id'];
-        $obs       = trim($data['obs']);
+        $obs       = trim((string)$data['obs']);
 
         $endOrig   = (int)($data['endereco_origem']   ?? 0);
         $galpOrig  = (int)($data['galpao_origem_id']  ?? 0);
@@ -537,9 +590,20 @@ class TransferenciasController extends Controller
 
         if (!$orig || !$dest) return response()->json(['ok' => false, 'message' => 'Endereço de origem ou destino inválido.'], 422);
 
+        // ✅ REGRA DESTINO: bloqueia consumo (4 e 7), exceto Dep 4 / Galp 14
+        $destDep  = (int)$dest->dep;
+        $destGalp = (int)$dest->galpao;
+
+        if (!$this->destinoLiberado($destDep, $destGalp)) {
+            return response()->json([
+                'ok' => false,
+                'message' => 'Destino é um depósito de consumo. Para baixar/consumir, use Chamado ou Pedido de Saída.'
+            ], 422);
+        }
+
         $saldoOrigem = $this->saldoDisponivelLocal($localOrig, $produtoId);
 
-        // ✅ SE TEM CONTROLE POR NOTEIRO, QTD = COUNT(noteiro_ids)
+        // ✅ Se tem noteiro: qtd = count(noteiro_ids)
         $qtdReq = $temControleNoteiro ? count($noteiroIds) : (float)($data['qtd'] ?? 0);
 
         if ($qtdReq <= 0) return response()->json(['ok' => false, 'message' => 'Informe uma quantidade válida ou selecione noteiros.'], 422);
@@ -551,17 +615,12 @@ class TransferenciasController extends Controller
             ], 422);
         }
 
-        // ✅ define tipo no destino
-        if ((int)$dest->dep === 4 && (int)$dest->galpao === 9) $tipoDest = 'TE';
-        elseif (in_array((int)$dest->dep, [4, 7], true)) $tipoDest = 'S';
-        else $tipoDest = 'TE';
-
         $now = now();
         $userId = Auth::id();
+        $transferUuid = (string) Str::uuid();
 
         DB::beginTransaction();
         try {
-
             if (!empty($noteiroIds)) {
 
                 // ✅ trava noteiros (concorrência)
@@ -585,28 +644,33 @@ class TransferenciasController extends Controller
                     ->keyBy('id_noteiro');
 
                 if ($noteiros->count() !== count($noteiroIds)) {
-                    return response()->json(['ok' => false, 'message' => 'Um ou mais noteiros informados não pertencem ao produto.'], 422);
+                    // ⚠️ importante: lança para garantir rollback
+                    throw new \RuntimeException('Um ou mais noteiros informados não pertencem ao produto.');
                 }
 
                 foreach ($noteiroIds as $idUnico) {
                     $pn = $noteiros[$idUnico];
 
                     if ((int)$pn->local_id !== (int)$localOrig) {
-                        return response()->json(['ok' => false, 'message' => "O noteiro {$idUnico} não está no endereço de origem selecionado."], 422);
+                        throw new \RuntimeException("O noteiro {$idUnico} não está no endereço de origem selecionado.");
                     }
 
                     $statusAtual = strtolower((string)$pn->status);
                     if ($statusAtual && !in_array($statusAtual, ['em_estoque', 'disponivel'], true)) {
-                        return response()->json(['ok' => false, 'message' => "O noteiro {$idUnico} não está elegível (status atual: {$pn->status})."], 422);
+                        throw new \RuntimeException("O noteiro {$idUnico} não está elegível (status atual: {$pn->status}).");
                     }
 
-                    // 1) TS (saída do endereço de origem)
+                    $statusAnterior = $pn->status ?: 'em_estoque';
+                    $statusNovo     = 'em_estoque';
+
+                    // 1) TS (saída da origem)
                     $tsId = DB::table($this->tblLanc)->insertGetId([
                         'produto_id'          => $produtoId,
                         'deposito_id'         => (int)$orig->dep,
                         'galpao_id'           => (int)$orig->galpao,
                         'local_id'            => (int)$localOrig,
                         'tipo'                => 'TS',
+                        'transfer_uuid'       => $transferUuid,
                         'qtd'                 => 1,
                         'data_movimento'      => $dataMov,
                         'obc_lanc'            => $obs,
@@ -617,13 +681,14 @@ class TransferenciasController extends Controller
                         'updated_at'          => $now,
                     ]);
 
-                    // 2) TE ou S (entrada no destino / consumo)
+                    // 2) TE (entrada no destino)
                     $destLancId = DB::table($this->tblLanc)->insertGetId([
                         'produto_id'            => $produtoId,
                         'deposito_id'           => (int)$dest->dep,
                         'galpao_id'             => (int)$dest->galpao,
                         'local_id'              => (int)$localDest,
-                        'tipo'                  => $tipoDest,
+                        'tipo'                  => 'TE',
+                        'transfer_uuid'         => $transferUuid,
                         'qtd'                   => 1,
                         'data_movimento'        => $dataMov,
                         'obc_lanc'              => $obs,
@@ -633,9 +698,6 @@ class TransferenciasController extends Controller
                         'created_at'            => $now,
                         'updated_at'            => $now,
                     ]);
-
-                    $statusAnterior = $pn->status ?: 'em_estoque';
-                    $statusNovo     = ($tipoDest === 'S') ? 'baixado' : 'em_estoque';
 
                     // 3) Histórico TS
                     $this->logMovNoteiro([
@@ -659,12 +721,12 @@ class TransferenciasController extends Controller
                         'updated_at'         => $now,
                     ]);
 
-                    // 4) Histórico TE ou S
+                    // 4) Histórico TE
                     $this->logMovNoteiro([
                         'produto_noteiro_id' => (int)$pn->id,
                         'produto_id'         => $produtoId,
                         'id_noteiro'         => $idUnico,
-                        'tipo'               => $tipoDest,
+                        'tipo'               => 'TE',
                         'status_anterior'    => $statusAnterior,
                         'status_novo'        => $statusNovo,
                         'orig_deposito_id'   => (int)$orig->dep,
@@ -681,41 +743,30 @@ class TransferenciasController extends Controller
                         'updated_at'         => $now,
                     ]);
 
-                    // 5) Estado atual em produto_noteiros (+ campos úteis)
-                    // - entrada_lancamento_id: não mexe aqui (transfer não é entrada)
-                    // - saida_lancamento_id: setar quando consumo
-                    // - ultimo_lancamento_id: sempre setar
-                    $update = [
-                        'status'              => $statusNovo,
-                        'lancamento_id'       => (int)$destLancId,     // “último evento” (mantém compat)
-                        'ultimo_lancamento_id'=> (int)$destLancId,
-                        'updated_at'          => $now,
-                    ];
-
-                    if ($tipoDest === 'S') {
-                        $update['saida_lancamento_id'] = (int)$destLancId;
-                        $update['deposito_id'] = null;
-                        $update['galpao_id']   = null;
-                        $update['local_id']    = null;
-                    } else {
-                        $update['deposito_id'] = (int)$dest->dep;
-                        $update['galpao_id']   = (int)$dest->galpao;
-                        $update['local_id']    = (int)$localDest;
-                    }
-
+                    // 5) Atualiza estado atual em produto_noteiros
                     DB::table($this->tblProdNoteiros)
                         ->where('id', (int)$pn->id)
-                        ->update($update);
+                        ->update([
+                            'status'               => $statusNovo,
+                            'lancamento_id'        => (int)$destLancId,
+                            'ultimo_lancamento_id' => (int)$destLancId,
+                            'deposito_id'          => (int)$dest->dep,
+                            'galpao_id'            => (int)$dest->galpao,
+                            'local_id'             => (int)$localDest,
+                            'updated_at'           => $now,
+                        ]);
                 }
 
             } else {
-                // Produto sem controle por noteiro → mantém como estava
+
+                // Produto sem controle por noteiro: TS + TE
                 DB::table($this->tblLanc)->insertGetId([
                     'produto_id'          => $produtoId,
                     'deposito_id'         => (int)$orig->dep,
                     'galpao_id'           => (int)$orig->galpao,
                     'local_id'            => (int)$localOrig,
                     'tipo'                => 'TS',
+                    'transfer_uuid'       => $transferUuid,
                     'qtd'                 => (float)$qtdReq,
                     'data_movimento'      => $dataMov,
                     'obc_lanc'            => $obs,
@@ -731,7 +782,8 @@ class TransferenciasController extends Controller
                     'deposito_id'           => (int)$dest->dep,
                     'galpao_id'             => (int)$dest->galpao,
                     'local_id'              => (int)$localDest,
-                    'tipo'                  => $tipoDest,
+                    'tipo'                  => 'TE',
+                    'transfer_uuid'         => $transferUuid,
                     'qtd'                   => (float)$qtdReq,
                     'data_movimento'        => $dataMov,
                     'obc_lanc'              => $obs,
@@ -744,16 +796,28 @@ class TransferenciasController extends Controller
             }
 
             DB::commit();
-            return response()->json(['ok' => true, 'message' => 'Transferência concluída.']);
+
+            return response()->json([
+                'ok' => true,
+                'message' => 'Transferência concluída.',
+                'transfer_uuid' => $transferUuid,
+            ]);
 
         } catch (\Throwable $e) {
             DB::rollBack();
             report($e);
-            return response()->json(['ok' => false, 'message' => 'Falha ao salvar a transferência: ' . $e->getMessage()], 500);
+
+            // Se for erro de validação de regra dentro do try, devolve 422 “limpo”
+            $msg = $e->getMessage();
+            $isRegra = $e instanceof \RuntimeException;
+
+            return response()->json([
+                'ok' => false,
+                'message' => $isRegra ? $msg : ('Falha ao salvar a transferência: ' . $msg),
+            ], $isRegra ? 422 : 500);
         }
     }
 
-    // Você disse que pretende remover da tela — deixei, mas pode apagar depois.
     public function historicoProduto(Request $r)
     {
         return response()->json([

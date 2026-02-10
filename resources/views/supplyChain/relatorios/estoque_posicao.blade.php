@@ -1,262 +1,34 @@
 @php
-    /**
-     * Detecta se é "modo parcial" (Ajax):
-     * - usa a flag vinda do controller, SE existir
-     * - OU usa request()->ajax()
-     * - OU usa o query param ?partial=1
-     */
-    if (isset($isAjax)) {
-        $isAjax = (bool) $isAjax;
-    } else {
-        $isAjax = request()->ajax() || request()->boolean('partial');
-    }
-
-    // Garantir arrays para seleção múltipla
-    $galpoesSelecionados = $galpoesSelecionados ?? (array) request()->input('galpoes', []);
-    $locaisSelecionados = $locaisSelecionados ?? (array) request()->input('locais', []);
+    $isAjax = $isAjax ?? request()->boolean('partial');
 @endphp
 
-{{-- === WRAPPER / HEADER / FILTRO: só no load "normal" (não-AJAX) === --}}
-@if (!$isAjax)
-    <div class="container-fluid tp-page">
+@extends('layouts.simple.master')
 
-        {{-- HEADER --}}
-        <div class="page-header mb-3">
-            <div class="page-header__inner d-flex align-items-center justify-content-between gap-3 flex-wrap">
-                <div class="d-flex align-items-center gap-3">
-                    <div class="ph-icon d-none d-sm-inline-flex me-2">
-                        <i class="bi bi-diagram-3"></i>
-                    </div>
-                    <div>
-                        <h1 class="page-title mb-0">Relatório de Estoque por Posição</h1>
-                        <div class="page-subtitle text-muted small">
-                            Depósito &raquo; Galpão &raquo; Local – somente lançamentos autorizados, a partir de
-                            {{ \Carbon\Carbon::parse($inicio)->format('d/m/Y') }}.
-                        </div>
-                    </div>
-                </div>
+@section('title', 'Relatório — Estoque por Posição')
 
-                <nav aria-label="breadcrumb" class="ms-auto">
-                    <ol class="breadcrumb mb-0 small">
-                        <li class="breadcrumb-item">
-                            <a href="{{ url('/') }}" class="text-decoration-none">Início</a>
-                        </li>
-                        <li class="breadcrumb-item">Supply Chain</li>
-                        <li class="breadcrumb-item">Estoque</li>
-                        <li class="breadcrumb-item active" aria-current="page">Por Posição</li>
-                    </ol>
-                </nav>
-            </div>
-        </div>
-
-        {{-- BARRA DE AÇÕES + FILTRO (AJAX) --}}
-        <div class="card mb-2">
-            <div class="card-body">
-
-                {{-- sem method/action -> filtragem via AJAX --}}
-                {{-- sem method/action -> filtragem via AJAX --}}
-                <form id="form-filtro-posicao" class="row g-2 align-items-end">
-
-                    {{-- Produto – texto + hidden --}}
-                    <div class="col-12 col-lg-3 col-xl-4" id="campo-busca-produto-pos">
-                        <label class="form-label mb-1 small">
-                            Buscar Produto (SKU, Nome ou Apelido)
-                        </label>
-                        <input type="text" id="busca_produto_pos" class="form-control form-control-sm"
-                            placeholder="Digite para pesquisar..." value="{{ $produtoNome ?? '' }}">
-                        <input type="hidden" name="produto_id" id="produto_id_pos" value="{{ $produtoId ?? '' }}">
-                        {{-- popup de autocomplete é criado via JS dentro deste wrapper --}}
-                    </div>
-
-                    {{-- Depósito --}}
-                    <div class="col-6 col-lg-2">
-                        <label class="form-label mb-1 small">Depósito</label>
-                        <select name="deposito_id" id="filtro-deposito" class="form-select form-select-sm">
-                            <option value="">Todos os depósitos</option>
-                            @isset($depositos)
-                                @foreach ($depositos as $dep)
-                                    <option value="{{ $dep->id }}"
-                                        {{ (string) $dep->id === (string) $depositoId ? 'selected' : '' }}>
-                                        {{ $dep->id }} - {{ $dep->nome ?? 'Depósito ' . $dep->id }}
-                                    </option>
-                                @endforeach
-                            @endisset
-                        </select>
-                    </div>
-
-                    {{-- Galpões --}}
-                    <div class="col-6 col-lg-2">
-                        <label class="form-label mb-1 small">Galpões</label>
-                        <select name="galpoes[]" id="filtro-galpoes" class="form-select form-select-sm">
-                            <option value="">Todos os galpões</option>
-                            @isset($galpoes)
-                                @foreach ($galpoes as $g)
-                                    <option value="{{ $g->id }}"
-                                        {{ in_array($g->id, $galpoesSelecionados ?? []) ? 'selected' : '' }}>
-                                        {{ $g->id }} - {{ $g->nome ?? 'Galpão ' . $g->id }}
-                                    </option>
-                                @endforeach
-                            @endisset
-                        </select>
-                    </div>
-
-                    {{-- Locais --}}
-                    <div class="col-6 col-lg-2">
-                        <label class="form-label mb-1 small">Locais</label>
-                        <select name="locais[]" id="filtro-locais" class="form-select form-select-sm">
-                            <option value="">Todos os locais</option>
-                            @isset($locais)
-                                @foreach ($locais as $l)
-                                    <option value="{{ $l->id }}"
-                                        {{ in_array($l->id, $locaisSelecionados ?? []) ? 'selected' : '' }}>
-                                        {{ $l->id }} - {{ $l->descricao ?? 'Local ' . $l->id }}
-                                    </option>
-                                @endforeach
-                            @endisset
-                        </select>
-                    </div>
-
-                    {{-- Data inicial (A partir de) --}}
-                    <div class="col-6 col-lg-2">
-                        <label class="form-label mb-1 small">A partir de</label>
-                        <input type="date" name="inicio" class="form-control form-control-sm"
-                            value="{{ $inicio }}">
-                    </div>
-
-                    {{-- Botão filtrar --}}
-                    <div class="col-12 col-lg-auto text-end">
-                        <button type="button" id="btn-filtrar-posicao" class="btn btn-primary btn-sm mt-2 mt-lg-0">
-                            <i class="bi bi-search"></i> Filtrar
-                        </button>
-                    </div>
-                </form>
-
-
-            </div>
-        </div>
-
-        {{-- ÁREA QUE O AJAX VAI SUBSTITUIR --}}
-        <div id="resultado_posicao">
-@endif
-
-{{-- === TABELA (renderiza SEMPRE) === --}}
-<div class="card">
-    <div class="card-body">
-
-        {{-- TOOLBAR DO DATATABLE (botões Excel/CSV vão ser injetados aqui) --}}
-        <div id="tb-estoque-pos-toolbar" class="mb-2"></div>
-
-        <div class="table-wrap">
-            <table id="tb-estoque-pos" class="table table-sm align-middle table-sticky">
-                <thead>
-                    <tr>
-                        <th>Depósito</th>
-                        <th>Galpão</th>
-                        <th>Local</th>
-                        <th>Rua</th>
-                        <th>SKU</th>
-                        <th>Produto</th>
-                        <th class="text-end">Entradas</th>
-                        <th class="text-end">Saídas</th>
-                        <th class="text-end">Disponível</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @if ($rows->count())
-                        @foreach ($rows as $row)
-                            <tr>
-                                <td>{{ $row->deposito }}</td>
-                                <td>{{ $row->galpao }}</td>
-                                <td>{{ $row->local }}</td>
-                                <td>{{ $row->local_rua }}</td>
-                                <td>{{ $row->sku }}</td>
-                                <td>{{ $row->produto_nome }}</td>
-                                <td class="text-end">{{ number_format($row->entradas_exib ?? 0, 0, ',', '.') }}</td>
-                                <td class="text-end">{{ number_format($row->saidas ?? 0, 0, ',', '.') }}</td>
-                                <td class="text-end fw-semibold">
-                                    {{ number_format($row->disponivel ?? 0, 0, ',', '.') }}
-                                </td>
-                            </tr>
-                        @endforeach
-                    @endif
-                </tbody>
-            </table>
-        </div>
-
-        <div class="d-flex justify-content-between align-items-center mt-2 flex-wrap gap-2">
-            <div class="small text-muted">
-                Exibindo {{ $rows->count() }} linhas.
-            </div>
-        </div>
-    </div>
-</div>
-
-@if (!$isAjax)
-    </div> {{-- #resultado_posicao --}}
-    </div> {{-- .container-fluid tp-page --}}
+@section('css')
+    <link rel="stylesheet" type="text/css" href="{{ asset('assets/css/vendors/animate.css') }}">
+    <link rel="stylesheet" type="text/css" href="{{ asset('assets/css/vendors/jquery.dataTables.css') }}">
+    <link rel="stylesheet" type="text/css" href="{{ asset('assets/css/vendors/select.bootstrap5.css') }}">
+    <link rel="stylesheet" type="text/css" href="{{ asset('assets/css/vendors/dataTables.bootstrap5.css') }}">
+    <link rel="stylesheet" type="text/css" href="{{ asset('assets/css/vendors/autoFill.bootstrap5.css') }}">
+    <link rel="stylesheet" type="text/css" href="{{ asset('assets/css/vendors/keyTable.bootstrap5.css') }}">
+    <link rel="stylesheet" type="text/css" href="{{ asset('assets/css/vendors/buttons.bootstrap5.css') }}">
+    <link rel="stylesheet" type="text/css" href="{{ asset('assets/css/vendors/fixedHeader.bootstrap5.css') }}">
+    <link rel="stylesheet" type="text/css" href="{{ asset('assets/css/vendors/responsive.bootstrap5.css') }}">
+    <link rel="stylesheet" type="text/css" href="{{ asset('assets/css/vendors/rowReorder.bootstrap5.css') }}">
 
     <style>
-        :root {
-            --tp-accent: #0094b5;
-            --tp-head: #eaf7fb;
-            --tp-head-border: rgba(0, 148, 181, .30);
+        #tb-estoque-pos th,
+        #tb-estoque-pos td {
+            text-align: left !important;
         }
 
-        .tp-page .page-header {
-            background: linear-gradient(180deg, rgba(0, 148, 181, .09) 0%, rgba(0, 148, 181, .03) 100%);
-            border: 1px solid #ecf3fa;
-            border-radius: 12px;
-            padding: 16px 1rem 14px;
-            box-shadow: 0 2px 6px rgba(0, 0, 0, .03);
-        }
-
-        .tp-page .page-header__inner {
-            background: transparent !important;
-            box-shadow: none !important;
-            align-items: flex-start;
-            gap: .25rem 1rem;
-        }
-
-        .tp-page .page-header__inner>.d-flex.align-items-center {
-            align-items: flex-start !important;
-        }
-
-        .tp-page .ph-icon {
-            display: none !important;
-        }
-
-        .tp-page .page-header .page-title {
-            margin: 0;
-            padding: 0;
-            background: transparent !important;
-            line-height: 1.25;
-            font-weight: 800;
-            font-size: clamp(1.1rem, 1rem + .6vw, 1.4rem);
-        }
-
-        .tp-page .page-header .page-subtitle {
-            margin: .25rem 0 0 0 !important;
-            padding: 0;
-            background: transparent !important;
-            color: #6c757d;
-            line-height: 1.2;
-        }
-
-        .tp-page .page-header .breadcrumb {
-            --bs-breadcrumb-divider: "/";
-            --bs-breadcrumb-divider-color: #adb5bd;
-        }
-
-        /* ====== Busca de produto (mesmo estilo da transferência) ====== */
         #campo-busca-produto-pos {
             position: relative;
         }
 
-        #busca_produto_pos.form-control-sm {
-            font-size: .875rem;
-        }
-
-        .tp-page #campo-busca-produto-pos .produto-popup {
+        #campo-busca-produto-pos .produto-popup {
             position: absolute;
             z-index: 2500;
             top: 100%;
@@ -271,7 +43,7 @@
             overflow-y: auto;
         }
 
-        .tp-page #campo-busca-produto-pos .produto-popup button {
+        #campo-busca-produto-pos .produto-popup button {
             display: block;
             width: 100%;
             text-align: left;
@@ -285,148 +57,177 @@
             text-overflow: ellipsis;
         }
 
-        .tp-page #campo-busca-produto-pos .produto-popup button:hover {
+        #campo-busca-produto-pos .produto-popup button:hover {
             background: rgba(0, 148, 181, .06);
-        }
-
-        /* Tabela */
-        .table-wrap {
-            position: relative;
-        }
-
-        #tb-estoque-pos tbody td {
-            background: #fff;
-        }
-
-        #tb-estoque-pos thead th {
-            background-color: var(--tp-head) !important;
-            border-color: var(--tp-head-border) !important;
-            font-weight: 600;
-            padding: .55rem .6rem;
-        }
-
-        .table-sticky thead th {
-            position: sticky;
-            top: 0;
-            z-index: 30;
-            background-color: var(--tp-head) !important;
-            border-bottom: 1px solid var(--tp-head-border) !important;
-            box-shadow: 0 2px 0 rgba(0, 0, 0, .05);
-        }
-
-        #tb-estoque-pos td,
-        #tb-estoque-pos th {
-            padding: .55rem .6rem;
-            background-clip: padding-box;
-        }
-
-        #tb-estoque-pos tbody tr:hover {
-            background: rgba(0, 148, 181, .06);
-        }
-
-        /* Toolbar DataTables */
-        #tb-estoque-pos-toolbar .dt-buttons {
-            flex-wrap: wrap;
-            gap: .35rem;
-        }
-
-        #tb-estoque-pos-toolbar .dt-button {
-            display: inline-flex !important;
-            align-items: center;
-            justify-content: center;
-            gap: .25rem;
-            padding: .25rem .75rem !important;
-            font-size: .78rem !important;
-            line-height: 1.2 !important;
-            white-space: nowrap;
-            border-radius: .5rem !important;
-            border-width: 1px !important;
-            border-style: solid !important;
-            border-color: #0094B5 !important;
-            background-color: transparent !important;
-            color: #0094B5 !important;
-            text-indent: 0 !important;
-            box-shadow: none !important;
-            cursor: pointer;
-        }
-
-        #tb-estoque-pos-toolbar .dt-button i {
-            font-size: .9em;
-            margin-right: .25rem;
-            line-height: 1;
-        }
-
-        #tb-estoque-pos-toolbar .dt-button span {
-            display: inline !important;
-            font-size: inherit !important;
-            color: inherit !important;
-        }
-
-        #tb-estoque-pos-toolbar .dt-button:hover {
-            background-color: rgba(0, 148, 181, .06) !important;
-        }
-
-        #tb-estoque-pos-toolbar .dt-button:active {
-            transform: translateY(1px);
-        }
-
-        #tb-estoque-pos-toolbar .dt-button:before,
-        #tb-estoque-pos-toolbar .dt-button:after {
-            content: none !important;
-        }
-
-        /* Paginação DataTables */
-        #tb-estoque-pos_wrapper .dt-paging {
-            display: flex !important;
-            justify-content: flex-end;
-            align-items: center;
-            gap: .25rem;
-            margin-top: .75rem;
-            font-size: .78rem;
-        }
-
-        #tb-estoque-pos_wrapper .dt-paging .dt-paging-button {
-            display: inline-flex !important;
-            align-items: center;
-            justify-content: center;
-            min-width: 1.9rem;
-            padding: .25rem .55rem !important;
-            margin: 0 !important;
-            border-radius: 999px !important;
-            border: 1px solid #dee2e6 !important;
-            background-color: #fff !important;
-            color: #495057 !important;
-            text-decoration: none !important;
-            cursor: pointer !important;
-            box-shadow: 0 1px 2px rgba(0, 0, 0, .03);
-        }
-
-        #tb-estoque-pos_wrapper .dt-paging .dt-paging-button:hover {
-            background-color: rgba(0, 148, 181, .06) !important;
-            border-color: #0094b5 !important;
-            color: #0094b5 !important;
-        }
-
-        #tb-estoque-pos_wrapper .dt-paging .dt-paging-button.current,
-        #tb-estoque-pos_wrapper .dt-paging .dt-paging-button.current:hover {
-            background-color: #0094b5 !important;
-            border-color: #0094b5 !important;
-            color: #fff !important;
-            box-shadow: 0 1px 3px rgba(0, 0, 0, .15);
-        }
-
-        #tb-estoque-pos_wrapper .dt-paging .dt-paging-button.disabled,
-        #tb-estoque-pos_wrapper .dt-paging .dt-paging-button.disabled:hover {
-            background-color: #f8f9fa !important;
-            border-color: #e9ecef !important;
-            color: #adb5bd !important;
-            cursor: default !important;
-            box-shadow: none !important;
-        }
-
-        #tb-estoque-pos_wrapper .dt-paging .dt-paging-button:active {
-            outline: none !important;
-            box-shadow: none !important;
         }
     </style>
-@endif
+
+    @include('estoque.partials.styles')
+@endsection
+
+@section('main_content')
+
+    @if (!$isAjax)
+        <div class="container-fluid mt-3">
+            <div class="row">
+
+                <div class="col-lg-3 col-xl-2">
+                    @include('estoque.partials.sidebar')
+                </div>
+
+                <div class="col-lg-9 col-xl-10">
+
+                    <div class="cm-card rel-card">
+
+                        <div class="rel-title">Estoque por Posição</div>
+                        <div class="rel-sub">
+                            Saldo disponível por Depósito, Galpão e Local (exceto dep. 4 e 7 de consumo, mantendo apenas
+                            dep. 4 galpão 9).
+                        </div>
+
+                        <form method="GET" action="{{ route('estoque.relatorios.estoque_posicao') }}"
+                            class="row g-3 mb-3" id="form-filtro-posicao">
+
+                            {{-- Produto com Autocomplete --}}
+                            <div class="col-md-4" id="campo-busca-produto-pos">
+                                <label class="form-label">Produto (SKU, Nome ou Apelido)</label>
+                                <input type="text" id="busca_produto_pos" class="form-control"
+                                    placeholder="Digite para pesquisar..." value="{{ $produtoNome ?? '' }}">
+                                <input type="hidden" name="produto_id" id="produto_id_pos" value="{{ $produtoId ?? '' }}">
+                            </div>
+
+                            <div class="col-md-2">
+                                <label class="form-label">Depósito</label>
+                                <select name="deposito_id" id="filtro-deposito" class="form-select">
+                                    <option value="">Todos</option>
+                                    @isset($depositos)
+                                        @foreach ($depositos as $dep)
+                                            <option value="{{ $dep->id }}"
+                                                {{ (string) $dep->id === (string) ($depositoId ?? '') ? 'selected' : '' }}>
+                                                {{ $dep->nome }}
+                                            </option>
+                                        @endforeach
+                                    @endisset
+                                </select>
+                            </div>
+
+                            <div class="col-md-2">
+                                <label class="form-label">Galpões</label>
+                                <select name="galpoes[]" id="filtro-galpoes" class="form-select" multiple size="1">
+                                    @isset($galpoes)
+                                        @foreach ($galpoes as $g)
+                                            <option value="{{ $g->id }}"
+                                                {{ in_array($g->id, $galpoesSelecionados ?? []) ? 'selected' : '' }}>
+                                                {{ $g->nome }}
+                                            </option>
+                                        @endforeach
+                                    @endisset
+                                </select>
+                                <small class="text-muted">Ctrl+Click para múltiplos</small>
+                            </div>
+
+                            <div class="col-md-2">
+                                <label class="form-label">Locais</label>
+                                <select name="locais[]" id="filtro-locais" class="form-select" multiple size="1">
+                                    @isset($locais)
+                                        @foreach ($locais as $l)
+                                            <option value="{{ $l->id }}"
+                                                {{ in_array($l->id, $locaisSelecionados ?? []) ? 'selected' : '' }}>
+                                                @if ($l->rua && $l->local)
+                                                    Rua: {{ $l->rua }} / Local: {{ $l->local }}
+                                                @elseif($l->rua)
+                                                    Rua: {{ $l->rua }}
+                                                @else
+                                                    Local: {{ $l->local }}
+                                                @endif
+                                            </option>
+                                        @endforeach
+                                    @endisset
+                                </select>
+                                <small class="text-muted">Ctrl+Click para múltiplos</small>
+                            </div>
+
+                            <div class="col-md-2">
+                                <label class="form-label">Data Início</label>
+                                <input type="date" name="inicio" class="form-control" value="{{ $inicio }}">
+                            </div>
+
+                            <div class="col-md-2">
+                                <label class="form-label">Data Fim</label>
+                                <input type="date" name="fim" class="form-control" value="{{ $fim ?? '' }}">
+                            </div>
+
+                            <div class="col-md-auto d-flex align-items-end">
+                                <button type="submit" class="btn btn-primary" id="btn-sm">
+                                    <i class="bi bi-search"></i> Filtrar
+                                </button>
+                            </div>
+
+                            <div class="col-md-auto d-flex align-items-end">
+                                <a href="{{ route('estoque.relatorios.estoque_posicao') }}"
+                                    class="btn btn-outline-secondary" id="btn-limpar-posicao">
+                                    <i class="bi bi-x-circle"></i> Limpar
+                                </a>
+                            </div>
+
+                        </form>
+
+                        <div id="relatorio-container">
+                            @include('supplyChain.relatorios.partials._estoque_posicao_tabela', [
+                                'rows' => $rows,
+                            ])
+                        </div>
+
+                    </div>
+                </div>
+            </div>
+        </div>
+    @else
+        @include('supplyChain.relatorios.partials._estoque_posicao_tabela', [
+            'rows' => $rows,
+        ])
+    @endif
+
+@endsection
+
+@section('scripts')
+    @if (!$isAjax)
+        {{-- ✅ CONFIGURA AS ROTAS PARA O JAVASCRIPT --}}
+        <script>
+            window.SC_ROUTES = window.SC_ROUTES || {};
+            window.SC_ROUTES.relEstoque = {
+                buscarProdutos: "{{ route('estoque.relatorios.buscar_produtos_rel') }}",
+                estoqueProd: "{{ route('estoque.relatorios.estoque_produto') }}",
+                estoquePos: "{{ route('estoque.relatorios.estoque_posicao') }}",
+                movProd: "{{ route('estoque.relatorios.mov_produto') }}",
+                noteiros: "{{ route('estoque.relatorios.noteiros') }}"
+            };
+        </script>
+
+        <script src="{{ asset('assets/js/datatable/datatables/jquery.dataTables.min.js') }}"></script>
+        <script src="{{ asset('assets/js/datatable/datatables/dataTables1.js') }}"></script>
+        <script src="{{ asset('assets/js/datatable/datatables/dataTables.bootstrap5.js') }}"></script>
+        <script src="{{ asset('assets/js/datatable/datatable-extension/dataTables.autoFill.js') }}"></script>
+        <script src="{{ asset('assets/js/datatable/datatable-extension/autoFill.bootstrap5.js') }}"></script>
+        <script src="{{ asset('assets/js/datatable/datatable-extension/dataTables.keyTable.js') }}"></script>
+        <script src="{{ asset('assets/js/datatable/datatable-extension/keyTable.bootstrap5.js') }}"></script>
+        <script src="{{ asset('assets/js/datatable/datatable-extension/dataTables.buttons.js') }}"></script>
+        <script src="{{ asset('assets/js/datatable/datatable-extension/buttons.bootstrap5.js') }}"></script>
+        <script src="{{ asset('assets/js/datatable/datatable-extension/buttons.colVis.min.js') }}"></script>
+        <script src="{{ asset('assets/js/datatable/datatable-extension/dataTables.fixedHeader.js') }}"></script>
+        <script src="{{ asset('assets/js/datatable/datatable-extension/fixedHeader.bootstrap5.js') }}"></script>
+        <script src="{{ asset('assets/js/datatable/datatable-extension/jszip.min.js') }}"></script>
+        <script src="{{ asset('assets/js/datatable/datatable-extension/pdfmake.min.js') }}"></script>
+        <script src="{{ asset('assets/js/datatable/datatable-extension/vfs_fonts.js') }}"></script>
+        <script src="{{ asset('assets/js/datatable/datatable-extension/buttons.html5.min.js') }}"></script>
+        <script src="{{ asset('assets/js/datatable/datatable-extension/buttons.print.min.js') }}"></script>
+        <script src="{{ asset('assets/js/datatable/datatable-extension/dataTables.responsive.js') }}"></script>
+        <script src="{{ asset('assets/js/datatable/datatable-extension/responsive.bootstrap5.js') }}"></script>
+        <script src="{{ asset('assets/js/datatable/datatable-extension/dataTables.rowReorder.js') }}"></script>
+        <script src="{{ asset('assets/js/datatable/datatable-extension/rowReorder.bootstrap5.js') }}"></script>
+        <script src="{{ asset('assets/js/datatable/datatable-extension/custom.js') }}"></script>
+
+        {{-- JavaScript dos relatórios (já tem o autocomplete) --}}
+        <script src="{{ asset('assets/js/rel_estoque.js') }}"></script>
+    @endif
+@endsection

@@ -13,6 +13,7 @@ use App\Http\Controllers\Estoque\EstoqueController;
 
 use App\Http\Controllers\vendas\NuvemFiscalController;
 use App\Http\Controllers\Comercial\ComercialController;
+use App\Http\Controllers\Supplychain\ProdutosController;
 use App\Http\Controllers\Supplychain\SupplychainController;
 use App\Http\Controllers\Supplychain\ChamadosNovoController;
 use App\Http\Controllers\Supplychain\FornecedoresController;
@@ -21,9 +22,9 @@ use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\Supplychain\EstoqueUniqueController;
 use App\Http\Controllers\Supplychain\PedidoSaidaQBController;
 use App\Http\Controllers\Supplychain\TransferenciasController;
+
+
 use App\Http\Controllers\Comercial\ComercialDashboardController;
-
-
 use App\Http\Controllers\Supplychain\EntradaMercadoriaController;
 use App\Http\Controllers\Supplychain\RelatoriosEstoqueController;
 use App\Http\Controllers\Supplychain\AgrupamentoProdutosController;
@@ -423,13 +424,15 @@ Route::middleware(['web', 'auth:web'])->group(function () {
         });
     });
 
-      Route::prefix('estoque')->name('estoque.')->group(function () {
+    Route::prefix('estoque')->name('estoque.')->group(function () {
 
         // Tela principal do módulo Estoque
         Route::get('/', [EstoqueController::class, 'menu'])
             ->name('menu');
 
         Route::prefix('relatorios')->name('relatorios.')->group(function () {
+
+            Route::get('/buscar-produtos', [RelatoriosEstoqueController::class, 'buscarProdutosRelatorio'])->name('buscar_produtos_rel');
 
             Route::get('/estoque-por-produto', [RelatoriosEstoqueController::class, 'estoquePorProduto'])
                 ->name('estoque_produto');
@@ -706,7 +709,35 @@ Route::middleware(['web', 'auth:web'])->group(function () {
             // Locais por galpão
             Route::get('/galpoes/{id}/locais', [EstoqueUniqueController::class, 'locaisPorGalpao'])
                 ->name('locais');
+        });
 
+        Route::prefix('produtos')->name('produtos.')->controller(ProdutosController::class)->group(function () {
+
+            // (mantendo seus endpoints “antigos”, mas agora dentro de /estoque/produtos)
+            Route::get('produtos_index', 'indexProdutos')->name('index');      // estoque.produtos.index
+            Route::get('produtos_cad',   'cadProdutos')->name('cad');          // estoque.produtos.cad
+            Route::post('create_produtos', 'createProdutos')->name('create');   // estoque.produtos.create
+
+            Route::get('{id}/edit', 'editProdutos')->whereNumber('id')->name('edit');     // estoque.produtos.edit
+            Route::put('{id}',      'updateProdutos')->whereNumber('id')->name('update'); // estoque.produtos.update
+
+            Route::get('delete_produtos', 'deleteProdutos')->name('delete');   // estoque.produtos.delete
+
+            Route::get('pegar_fornecedor', 'pegarFornecedor')->name('pegar_fornecedor'); // estoque.produtos.pegar_fornecedor
+            Route::get('ncm/list',         'listarNcm')->name('ncm.list');                // estoque.produtos.ncm.list
+
+            Route::get('{id}/view',        'viewProdutos')->whereNumber('id')->name('view'); // estoque.produtos.view
+            Route::patch('{id}/desativar', 'desativar')->whereNumber('id')->name('desativar'); // estoque.produtos.desativar
+
+
+            // =========================
+            // Imagens do Produto
+            // =========================
+            Route::prefix('imagens')->name('imagens.')->group(function () {
+                Route::put('{imagem}/principal', 'tornarImagemPrincipal')->whereNumber('imagem')->name('principal');
+                Route::delete('{imagem}',        'removerImagem')->whereNumber('imagem')->name('remover');
+                Route::get('{produto}/', 'galeriaImagens')->whereNumber('produto')->name('parcial');
+            });
         });
 
 
@@ -778,6 +809,11 @@ Route::middleware(['web', 'auth:web'])->group(function () {
             Route::get('/s2/locais',       [ChamadosNovoController::class, 's2Locais'])->name('s2.locais');
             Route::get('/s2/maquinas',     [ChamadosNovoController::class, 's2Maquinas'])->name('s2.maquinas');
 
+             // ✅ NOVAS ROTAS: Depósitos e Galpões (dinâmicos)
+            Route::get('/depositos',       [ChamadosNovoController::class, 'getDepositos'])->name('depositos');
+            Route::get('/galpoes',         [ChamadosNovoController::class, 'getGalpoes'])->name('galpoes.byDeposito');
+
+
             Route::get('/galpoes/{deposito_id}', [ChamadosNovoController::class, 'galpoesByDeposito'])
                 ->whereNumber('deposito_id')->name('galpoes');
             Route::get('/locais/{galpao_id}',    [ChamadosNovoController::class, 'locaisByGalpao'])
@@ -826,6 +862,8 @@ Route::middleware(['web', 'auth:web'])->group(function () {
                 ->whereNumber('id')->name('anexos');
             Route::post('/{id}/anexar',        [ChamadosNovoController::class, 'anexar'])
                 ->whereNumber('id')->name('anexar');
+
+                
         });
 
         // ========== Manutenção ==========

@@ -93,19 +93,30 @@
     return document.querySelector(`input[name="${name}"]`)?.value || '';
   }
 
-  const getDepositoId = () => {
+  // ✅ Lê primeiro do SELECT, depois hidden, depois R.*
+  function getDepositoId() {
+    const sel = $('#sel_deposito');
+    const vSel = sel ? String(sel.value || '').trim() : '';
+    if (vSel) return Number(vSel);
+
     const v = getHiddenVal('deposito_id');
     if (v) return Number(v);
+
     if (R.depositoId) return Number(R.depositoId);
     return 1;
-  };
+  }
 
-  const getGalpaoId = () => {
+  function getGalpaoId() {
+    const sel = $('#sel_galpao');
+    const vSel = sel ? String(sel.value || '').trim() : '';
+    if (vSel) return Number(vSel);
+
     const v = getHiddenVal('galpao_id');
     if (v) return Number(v);
+
     if (R.galpaoId) return Number(R.galpaoId);
     return 1;
-  };
+  }
 
   const getTipoLanc = () => {
     const v = (getHiddenVal('tipo_lancamento') || 'S').toUpperCase();
@@ -129,7 +140,195 @@
   const USED_NOTEIROS = new Set();
 
   const BUSCA_MIN = 2;
-  let suggestBox, lastQuery = '', debounceTimer = null;
+  let suggestBox = null;
+  let lastQuery = '';
+  let debounceTimer = null;
+
+  // ===========================================================
+  // ✅ CARREGAR DEPÓSITOS E GALPÕES DINAMICAMENTE
+  // ===========================================================
+
+  /**
+   * Carrega lista de depósitos do backend
+   */
+  async function carregarDepositos() {
+    const selDeposito = $('#sel_deposito');
+    if (!selDeposito) return;
+
+    try {
+      const url = R.depositos;
+      if (!url) {
+        console.error('Rota de depósitos não configurada');
+        selDeposito.innerHTML = '<option value="">Rota não configurada</option>';
+        return;
+      }
+
+      const resp = await guardedFetch(url);
+      const data = await resp.json();
+
+      if (!data.ok || !data.depositos) {
+        console.error('Erro ao carregar depósitos:', data);
+        selDeposito.innerHTML = '<option value="">Erro ao carregar</option>';
+        return;
+      }
+
+      // Limpa e popula o select
+      selDeposito.innerHTML = '';
+      
+      if (data.depositos.length === 0) {
+        selDeposito.innerHTML = '<option value="">Nenhum depósito disponível</option>';
+        return;
+      }
+
+      // Adiciona opções
+      data.depositos.forEach(dep => {
+        const option = document.createElement('option');
+        option.value = dep.id;
+        option.textContent = dep.nome;
+        selDeposito.appendChild(option);
+      });
+
+      // Seleciona o primeiro por padrão
+      if (data.depositos.length > 0) {
+        selDeposito.value = data.depositos[0].id;
+        // Dispara o evento change para carregar os galpões
+        selDeposito.dispatchEvent(new Event('change'));
+      }
+
+    } catch (err) {
+      console.error('Erro ao buscar depósitos:', err);
+      selDeposito.innerHTML = '<option value="">Erro ao carregar depósitos</option>';
+    }
+  }
+
+  /**
+   * Carrega lista de galpões filtrados por depósito
+   */
+  async function carregarGalpoes(depositoId) {
+    const selGalpao = $('#sel_galpao');
+    if (!selGalpao) return;
+
+    // Limpa o select
+    selGalpao.innerHTML = '<option value="">Carregando...</option>';
+    selGalpao.disabled = true;
+
+    if (!depositoId) {
+      selGalpao.innerHTML = '<option value="">Selecione um depósito</option>';
+      selGalpao.disabled = false;
+      return;
+    }
+
+    try {
+      const url = R.galpoes + '?deposito_id=' + depositoId;
+      if (!url) {
+        console.error('Rota de galpões não configurada');
+        selGalpao.innerHTML = '<option value="">Rota não configurada</option>';
+        selGalpao.disabled = false;
+        return;
+      }
+
+      const resp = await guardedFetch(url);
+      const data = await resp.json();
+
+      if (!data.ok || !data.galpoes) {
+        console.error('Erro ao carregar galpões:', data);
+        selGalpao.innerHTML = '<option value="">Erro ao carregar galpões</option>';
+        selGalpao.disabled = false;
+        return;
+      }
+
+      // Limpa e popula
+      selGalpao.innerHTML = '';
+
+      if (data.galpoes.length === 0) {
+        selGalpao.innerHTML = '<option value="">Nenhum galpão neste depósito</option>';
+        selGalpao.disabled = false;
+        return;
+      }
+
+      // Adiciona opções
+      data.galpoes.forEach(gal => {
+        const option = document.createElement('option');
+        option.value = gal.id;
+        option.textContent = gal.nome;
+        selGalpao.appendChild(option);
+      });
+
+      // Seleciona o primeiro
+      if (data.galpoes.length > 0) {
+        selGalpao.value = data.galpoes[0].id;
+        selGalpao.dispatchEvent(new Event('change'));
+      }
+
+      selGalpao.disabled = false;
+
+    } catch (err) {
+      console.error('Erro ao buscar galpões:', err);
+      selGalpao.innerHTML = '<option value="">Erro ao carregar galpões</option>';
+      selGalpao.disabled = false;
+    }
+  }
+
+  // ===========================================================
+  // ✅ SINCRONIZAÇÃO Depósito/Galpão + hidden inputs
+  // ===========================================================
+  function setHiddenDepGal(dep, gal) {
+    const depHidden = $('#deposito_id');
+    const galHidden = $('#galpao_id');
+    if (depHidden) depHidden.value = String(dep);
+    if (galHidden) galHidden.value = String(gal);
+  }
+
+  function syncDepositoGalpaoUI() {
+    const depSel = $('#sel_deposito');
+    const galSel = $('#sel_galpao');
+    
+    if (!depSel || !galSel) return;
+
+    // Quando o depósito mudar, carrega os galpões
+    depSel.addEventListener('change', function() {
+      const depositoId = Number(this.value || 0);
+      
+      if (!depositoId) {
+        galSel.innerHTML = '<option value="">Selecione um depósito</option>';
+        galSel.disabled = true;
+        return;
+      }
+
+      // Carrega galpões do depósito selecionado
+      carregarGalpoes(depositoId);
+    });
+
+    // Quando o galpão mudar, atualiza tudo
+    galSel.addEventListener('change', function() {
+      const depositoId = Number(depSel.value || 0);
+      const galpaoId = Number(this.value || 0);
+
+      if (!depositoId || !galpaoId) return;
+
+      // Atualiza hidden inputs
+      setHiddenDepGal(depositoId, galpaoId);
+
+      // Atualiza rota runtime
+      if (window.SC_ROUTES?.chamadoShow) {
+        window.SC_ROUTES.chamadoShow.depositoId = depositoId;
+        window.SC_ROUTES.chamadoShow.galpaoId = galpaoId;
+      }
+
+      // Se já tem produto selecionado, recarrega o saldo
+      if (selectedProduto?.id) {
+        CART.clear();
+        clearLocaisUI();
+        clearNoteirosUI();
+        carregarSaldoProduto(selectedProduto.id, selectedProduto.sku);
+      } else {
+        updateIndisponivel();
+      }
+    });
+
+    // Carrega depósitos na inicialização
+    carregarDepositos();
+  }
 
   // ===========================================================
   // PERMISSÕES
@@ -179,7 +378,6 @@
   }
 
   function hideAllStatusButtons() {
-    // mais específico: só o grupo de botões do header (evita remover outros btn-group)
     const header = document.querySelector('.card.mb-3 .card-body');
     const group = header ? header.querySelector('.btn-group') : null;
     if (group) group.remove();
@@ -187,14 +385,10 @@
 
   function applyBadge(el, status) {
     if (!el) return;
-
     const cls = STATUS_BADGE[status] || 'secondary';
-
     el.className = 'badge badge-status rounded-pill';
     el.classList.add(`bg-${cls}`);
-
     if (status === 'em_andamento') el.classList.add('is-em-andamento');
-
     el.textContent = prettify(status);
   }
 
@@ -219,7 +413,6 @@
 
         try {
           if (!R.status) throw new Error('Rota de status não configurada.');
-
           const resp = await guardedFetch(
             R.status,
             { method: 'POST', body: fd },
@@ -261,7 +454,7 @@
   }
 
   // ===========================================================
-  // CLIENTE: Operador / Local / Equipamento (DETALHADO)
+  // CLIENTE: Operador / Local / Equipamento
   // ===========================================================
   async function bootClienteDetalhes() {
     const meta = document.getElementById('cliente-extra');
@@ -399,21 +592,22 @@
     ul.innerHTML = '<li class="list-group-item text-muted text-center">Carregando…</li>';
 
     try {
-      const resp = await fetch(R.comentarios, { headers: { Accept: 'application/json' } });
+      const resp = await guardedFetch(R.comentarios, { method: 'GET' });
       const j = await resp.json().catch(() => ({}));
-      const rows = Array.isArray(j?.data) ? j.data : [];
+      const rows = Array.isArray(j?.data) ? j.data : (Array.isArray(j) ? j : []);
 
       if (!rows.length) {
         ul.innerHTML = '<li class="list-group-item text-muted text-center">Nenhum comentário.</li>';
         return;
       }
 
-      ul.innerHTML = rows.map((c) => {
-        const autor = escapeHtml(c.autor || 'Usuário');
-        const dt = fmtDT(c.created_at);
-        const txt = escapeHtml(String(c.comentario || '')).replace(/\n/g, '<br>');
-        const badge = c.visivel_cliente ? '<span class="badge bg-info mt-2">Visível ao cliente</span>' : '';
-        return `
+      ul.innerHTML = rows
+        .map((c) => {
+          const autor = escapeHtml(c.autor || 'Usuário');
+          const dt = fmtDT(c.created_at);
+          const txt = escapeHtml(String(c.comentario || '')).replace(/\n/g, '<br>');
+          const badge = c.visivel_cliente ? '<span class="badge bg-info mt-2">Visível ao cliente</span>' : '';
+          return `
           <li class="list-group-item">
             <div class="d-flex justify-content-between">
               <strong>${autor}</strong>
@@ -423,7 +617,8 @@
             ${badge}
           </li>
         `;
-      }).join('');
+        })
+        .join('');
     } catch {
       ul.innerHTML = '<li class="list-group-item text-danger text-center">Erro ao carregar.</li>';
     }
@@ -435,7 +630,6 @@
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
-
       const fd = new FormData(form);
 
       try {
@@ -467,13 +661,13 @@
     const tbody = $('#tbody-itens');
     if (!tbody || !R.itens) return;
 
-    const COLS = (tbody.closest('table')?.querySelectorAll('thead th').length) || 9;
+    const COLS = tbody.closest('table')?.querySelectorAll('thead th').length || 9;
     tbody.innerHTML = `<tr><td colspan="${COLS}" class="text-center text-muted">Carregando…</td></tr>`;
 
     try {
-      const resp = await fetch(R.itens, { headers: { Accept: 'application/json' } });
+      const resp = await guardedFetch(R.itens, { method: 'GET' });
       const j = await resp.json().catch(() => ({}));
-      const rows = Array.isArray(j?.data) ? j.data : [];
+      const rows = Array.isArray(j?.data) ? j.data : (Array.isArray(j) ? j : []);
       ITEMS_CACHE = rows;
 
       USED_NOTEIROS.clear();
@@ -484,20 +678,21 @@
         return;
       }
 
-      tbody.innerHTML = rows.map((x, i) => {
-        const lancado = !!x.lancamento_id;
-        const canDel = !!R.itemDel && !lancado;
-        const delUrl = R.itemDel ? R.itemDel.replace('__ITEM_ID__', x.id) : null;
+      tbody.innerHTML = rows
+        .map((x, i) => {
+          const lancado = !!x.lancamento_id;
+          const canDel = !!R.itemDel && !lancado;
+          const delUrl = R.itemDel ? String(R.itemDel).replace('__ITEM_ID__', x.id) : null;
 
-        const idUnicoRaw = x.id_unico || x.ids_unicos || x.ids_noteiros || x.noteiros || x.noteiros_str || '';
-        const idUnicoStr = String(idUnicoRaw || '').trim();
+          const idUnicoRaw = x.id_unico || x.ids_unicos || x.ids_noteiros || x.noteiros || x.noteiros_str || '';
+          const idUnicoStr = String(idUnicoRaw || '').trim();
 
-        if (idUnicoStr) {
-          const matches = idUnicoStr.match(/\d+/g);
-          if (matches) matches.forEach((n) => n && USED_NOTEIROS.add(String(n)));
-        }
+          if (idUnicoStr) {
+            const matches = idUnicoStr.match(/\d+/g);
+            if (matches) matches.forEach((n) => n && USED_NOTEIROS.add(String(n)));
+          }
 
-        return `
+          return `
           <tr data-id="${Number(x.id)}" data-lanc="${lancado ? 1 : 0}">
             <td>${i + 1}</td>
             <td>${escapeHtml(x.sku ?? '-')}</td>
@@ -511,17 +706,19 @@
             <td>${escapeHtml(x.observacao ?? '-')}</td>
             <td><small class="text-muted">${fmtDT(x.created_at)}</small></td>
             <td class="text-nowrap">
-              ${R.itemDel
-            ? `<button type="button" class="btn btn-sm btn-outline-danger btn-del-item"
+              ${
+                R.itemDel
+                  ? `<button type="button" class="btn btn-sm btn-outline-danger btn-del-item"
                              data-url="${delUrl || '#'}" ${canDel ? '' : 'disabled'}>
                        <i class="fa fa-trash"></i>
                      </button>`
-            : '-'
-          }
+                  : '-'
+              }
             </td>
           </tr>
         `;
-      }).join('');
+        })
+        .join('');
 
       if (NOTEIROS_CACHE.length) renderNoteirosUI(NOTEIROS_CACHE);
     } catch {
@@ -537,24 +734,14 @@
       const btn = e.target.closest('.btn-del-item');
       if (!btn) return;
 
-      if (!IS_TECH) {
-        alert('Somente técnicos podem remover materiais.');
-        return;
-      }
+      if (!IS_TECH) return alert('Somente técnicos podem remover materiais.');
 
       const tr = btn.closest('tr');
       const lancado = tr?.dataset.lanc === '1';
-      if (lancado) {
-        alert('Este item já foi lançado no estoque e não pode ser removido.');
-        return;
-      }
+      if (lancado) return alert('Este item já foi lançado no estoque e não pode ser removido.');
 
       const url = btn.dataset.url;
-      if (!url || url === '#') {
-        alert('Rota de remoção indisponível.');
-        return;
-      }
-
+      if (!url || url === '#') return alert('Rota de remoção indisponível.');
       if (!confirm('Remover este item?')) return;
 
       try {
@@ -600,28 +787,19 @@
     const footer = $('#box_footer_add');
     const btnAdd = $('#btn-add-selecionados');
 
-    // Se não existe produto selecionado, esconde tudo e desabilita.
     if (!selectedProduto?.id) {
       if (footer) footer.style.display = 'none';
       if (btnAdd) btnAdd.disabled = true;
       return;
     }
 
-    // Se existe produto, mostra footer (o resto o JS decide)
     if (footer) footer.style.display = '';
 
-    // Regra de habilitação:
-    // - precisa ter alguma seleção (noteiro ou local)
-    // - se for SAÍDA (S), não pode ter falta (falta === 0)
-    // - precisa ser técnico
     const tipo = getTipoLanc();
-    const okSaldo = (tipo !== 'S') ? true : (falta === 0);
-
+    const okSaldo = tipo !== 'S' ? true : falta === 0;
     const canClick = IS_TECH && totalSelecionado > 0 && okSaldo;
 
-    if (btnAdd) {
-      btnAdd.disabled = !canClick;
-    }
+    if (btnAdd) btnAdd.disabled = !canClick;
   }
 
   function updateIndisponivel() {
@@ -633,26 +811,17 @@
     const totalNoteiros = $$('.ck-noteiro:checked:not([data-used="1"])').length;
     const totalSelecionado = totalLocais + totalNoteiros;
 
-    const sumSel = $('#sum_sel');
-    if (sumSel) sumSel.textContent = String(totalSelecionado);
+    if ($('#sum_sel')) $('#sum_sel').textContent = String(totalSelecionado);
 
     const indEl = $('#prev_indisp');
     const sumFalta = $('#sum_falta');
 
-    // ✅ sempre calcula falta (pra poder habilitar/desabilitar botão)
-    const falta = (tipo === 'S')
-      ? Math.max(0, totalSelecionado - (saldoAtual || 0))
-      : 0;
+    const falta = tipo === 'S' ? Math.max(0, totalSelecionado - (saldoAtual || 0)) : 0;
 
     if (indEl) {
       indEl.textContent = String(falta);
-      if (falta === 0) {
-        indEl.classList.add('saldo-ok');
-        indEl.classList.remove('saldo-zerado');
-      } else {
-        indEl.classList.remove('saldo-ok');
-        indEl.classList.add('saldo-zerado');
-      }
+      indEl.classList.toggle('saldo-ok', falta === 0);
+      indEl.classList.toggle('saldo-zerado', falta !== 0);
     }
 
     if (sumFalta) sumFalta.textContent = String(falta);
@@ -660,21 +829,22 @@
     const totalSpan = $('#loc_total_sel');
     if (totalSpan) totalSpan.textContent = String(totalLocais);
 
-    // ✅ NOVO: mostra footer e habilita/desabilita botão
     updateFooterAndButtonState(totalSelecionado, falta);
   }
 
   // ===========================================================
-  // LOCAIS UI (usa #box_locais_mount do seu Blade)
+  // LOCAIS UI
   // ===========================================================
   function clearLocaisUI() {
     const mount = $('#box_locais_mount');
-    const box = $('#box_locais');
-    if (mount && box) {
-      box.style.display = 'none';
-      const list = $('#lista_locais_saldo', box);
-      if (list) list.innerHTML = '';
-    }
+    if (!mount) { CART.clear(); return; }
+
+    const box = $('#box_locais', mount);
+    if (!box) { CART.clear(); return; }
+
+    box.style.display = 'none';
+    const list = $('#lista_locais_saldo', box);
+    if (list) list.innerHTML = '';
     CART.clear();
   }
 
@@ -716,7 +886,6 @@
 
     mount.appendChild(wrap);
 
-    // handlers
     $('#btn_loc_limpar')?.addEventListener('click', () => {
       CART.clear();
       $$('#lista_locais_saldo .loc-row input.qty').forEach((inp) => (inp.value = '0'));
@@ -739,20 +908,18 @@
       return;
     }
 
-    box.innerHTML = locais.map((l) => {
-      const id = Number(l.id);
-      const saldo = Number(l.saldo || 0);
-      const text = escapeHtml(l.text || `Local ${id}`);
+    box.innerHTML = locais
+      .map((l) => {
+        const id = Number(l.id);
+        const saldo = Number(l.saldo || 0);
+        const text = escapeHtml(l.text || `Local ${id}`);
 
-      const checked = CART.has(id) ? 'checked' : '';
-      const val = CART.get(id)?.qty ?? 0;
+        const checked = CART.has(id) ? 'checked' : '';
+        const val = CART.get(id)?.qty ?? 0;
 
-      const okTag =
-        saldo > 0
-          ? '<span class="badge bg-success">OK</span>'
-          : '<span class="badge bg-secondary">0</span>';
+        const okTag = saldo > 0 ? '<span class="badge bg-success">OK</span>' : '<span class="badge bg-secondary">0</span>';
 
-      return `
+        return `
         <div class="list-group-item loc-row d-flex align-items-center justify-content-between"
              data-id="${id}" data-saldo="${saldo}">
           <div class="d-flex align-items-center gap-2">
@@ -771,7 +938,8 @@
           </div>
         </div>
       `;
-    }).join('');
+      })
+      .join('');
 
     $$('.loc-row', box).forEach((row) => {
       const id = Number(row.dataset.id);
@@ -783,7 +951,7 @@
 
       function sync(emitUpdate = true) {
         const vRaw = Number(qty.value || '0');
-        const v = vRaw < 0 ? 0 : (vRaw > saldo ? saldo : vRaw);
+        const v = vRaw < 0 ? 0 : vRaw > saldo ? saldo : vRaw;
         qty.value = String(v);
 
         const label = row.querySelector('.fw-semibold')?.textContent || `Local ${id}`;
@@ -849,39 +1017,39 @@
 
     NOTEIROS_CACHE = noteiros;
     clearLocaisUI();
-
     box.style.display = '';
 
     list.innerHTML =
-      noteiros.map((n) => {
-        const id = String(n.id || n.id_noteiro || n.value || n.noteiro_id || n.identificador);
-        const isUsed = USED_NOTEIROS.has(id);
+      noteiros
+        .map((n) => {
+          const id = String(n.id || n.id_noteiro || n.value || n.noteiro_id || n.identificador);
+          const isUsed = USED_NOTEIROS.has(id);
 
-        const usedAttr = isUsed ? 'data-used="1"' : '';
-        const disabledAttr = isUsed ? 'disabled' : '';
-        const checkedAttr = ''; // não marca automaticamente
+          const usedAttr = isUsed ? 'data-used="1"' : '';
+          const disabledAttr = isUsed ? 'disabled' : '';
 
-        const label = escapeHtml(n.label || n.text || id);
-        const localNome = escapeHtml(n.local_nome || n.local || n.rua || '');
-        const usedBadge = isUsed ? '<span class="badge bg-secondary ms-2">Em uso</span>' : '';
+          const label = escapeHtml(n.label || n.text || id);
+          const localNome = escapeHtml(n.local_nome || n.local || n.rua || '');
+          const usedBadge = isUsed ? '<span class="badge bg-secondary ms-2">Em uso</span>' : '';
 
-        const searchText = [id, n.label || n.text || '', n.local_nome || n.local || n.rua || '']
-          .filter(Boolean)
-          .join(' ')
-          .toLowerCase();
+          const searchText = [id, n.label || n.text || '', n.local_nome || n.local || n.rua || '']
+            .filter(Boolean)
+            .join(' ')
+            .toLowerCase();
 
-        return `
+          return `
           <label class="list-group-item d-flex align-items-center gap-2 noteiro-row"
                  data-search="${escapeHtml(searchText)}">
             <input type="checkbox" class="form-check-input ck-noteiro"
-                   data-id="${escapeHtml(id)}" ${usedAttr} ${checkedAttr} ${disabledAttr}>
+                   data-id="${escapeHtml(id)}" ${usedAttr} ${disabledAttr}>
             <div>
               <div>${label} ${usedBadge}</div>
               ${localNome ? `<small class="text-muted">${localNome}</small>` : ''}
             </div>
           </label>
         `;
-      }).join('') +
+        })
+        .join('') +
       `
         <div id="noteiros_empty" class="list-group-item text-muted small d-none">
           Nenhum ID corresponde ao filtro.
@@ -955,12 +1123,6 @@
       const j = await resp.json().catch(() => ({}));
       if (!resp.ok || j?.ok === false) throw new Error(j?.error || 'Falha ao obter saldo.');
 
-      saldoAtual = Number(j.saldo_disponivel || j.saldo || 0);
-      updateSaldoVisual(saldoAtual);
-
-      if ($('#preview_prod')) $('#preview_prod').hidden = false;
-      ensureIndispPreview();
-
       const rawNoteiros = Array.isArray(j.noteiros)
         ? j.noteiros
         : Array.isArray(j.data_noteiros)
@@ -973,15 +1135,28 @@
         local_nome: n.local_nome || n.local || n.rua || '',
       }));
 
+      const locais = Array.isArray(j.locais)
+        ? j.locais.map((l) => ({ id: l.id, text: l.text, saldo: Number(l.saldo || 0) }))
+        : [];
+
+      let saldoApi = j.saldo_disponivel ?? j.saldo ?? 0;
+      if (!Number(saldoApi)) {
+        if (noteiros.length) saldoApi = noteiros.length;
+        else if (locais.length) saldoApi = locais.reduce((acc, l) => acc + (Number(l.saldo) || 0), 0);
+        else saldoApi = 0;
+      }
+
+      saldoAtual = Number(saldoApi || 0);
+      updateSaldoVisual(saldoAtual);
+
+      if ($('#preview_prod')) $('#preview_prod').hidden = false;
+      ensureIndispPreview();
+
       if (noteiros.length) {
         NOTEIROS_CACHE = noteiros;
         renderNoteirosUI(noteiros);
       } else {
         clearNoteirosUI();
-
-        const locais = Array.isArray(j.locais)
-          ? j.locais.map((l) => ({ id: l.id, text: l.text, saldo: Number(l.saldo || 0) }))
-          : [];
 
         // mantém qty anterior se o local ainda existir
         const keep = new Map();
@@ -992,7 +1167,9 @@
         });
 
         CART.clear();
-        keep.forEach((v) => { if (v.qty > 0) CART.set(v.id, v); });
+        keep.forEach((v) => {
+          if (Number(v.qty) > 0) CART.set(v.id, v);
+        });
 
         renderLocaisList(locais);
       }
@@ -1012,7 +1189,7 @@
   }
 
   // ===========================================================
-  // BUSCA PRODUTOS (autocomplete simples)
+  // BUSCA PRODUTOS (autocomplete)
   // ===========================================================
   function ensureSuggestBox() {
     if (suggestBox) return suggestBox;
@@ -1075,25 +1252,29 @@
     clearLocaisUI();
     clearNoteirosUI();
 
-    const sumSel = $('#sum_sel');
-    if (sumSel) sumSel.textContent = '0';
-    const sumFalta = $('#sum_falta');
-    if (sumFalta) sumFalta.textContent = '0';
+    if ($('#sum_sel')) $('#sum_sel').textContent = '0';
+    if ($('#sum_falta')) $('#sum_falta').textContent = '0';
+
+    updateIndisponivel();
   }
 
   function bindBuscaProduto() {
     const input = $('#busca_prod');
-    if (!input || !R.produtosSelect2 || !R.produtoDisponivel) return;
+    if (!input) return;
+    if (!IS_TECH || !R.produtosSelect2 || !R.produtoDisponivel) return;
 
     const box = ensureSuggestBox();
     if (!box) return;
 
     input.addEventListener('input', () => {
       const q = input.value.trim();
+
       if (q.length < BUSCA_MIN) {
         box.hidden = true;
+        if (!q) renderPreviewClear();
         return;
       }
+
       if (q === lastQuery) return;
 
       lastQuery = q;
@@ -1105,7 +1286,7 @@
           url.searchParams.set('q', q);
           url.searchParams.set('page', '1');
 
-          const resp = await fetch(url, { headers: { Accept: 'application/json' } });
+          const resp = await guardedFetch(url.toString(), { method: 'GET' });
           const j = await resp.json().catch(() => ({}));
           const items = Array.isArray(j?.results) ? j.results : [];
 
@@ -1115,20 +1296,27 @@
             return;
           }
 
-          box.innerHTML = items.map((it) => {
-            const safeText = escapeHtml(String(it.text || ''));
-            return `
+          box.innerHTML = items
+            .map((it) => {
+              const safeText = escapeHtml(String(it.text || ''));
+              return `
               <button type="button" class="list-group-item list-group-item-action"
                       data-id="${Number(it.id || 0)}" data-text="${safeText}">
                 ${safeText}
               </button>
             `;
-          }).join('');
+            })
+            .join('');
 
           box.hidden = false;
 
           $$('.list-group-item', box).forEach((btn) => {
             btn.addEventListener('click', async () => {
+              CART.clear();
+              NOTEIROS_CACHE = [];
+              clearLocaisUI();
+              clearNoteirosUI();
+
               const id = Number(btn.getAttribute('data-id') || '0');
               const text = btn.getAttribute('data-text') || '';
 
@@ -1149,6 +1337,7 @@
               input.value = text;
               box.hidden = true;
 
+              await loadItens(); // atualiza USED_NOTEIROS
               await carregarSaldoProduto(id, skuMaybe);
             });
           });
@@ -1175,14 +1364,8 @@
     if (!btn || !R.itemAdd) return;
 
     btn.addEventListener('click', async () => {
-      if (!IS_TECH) {
-        alert('Somente técnicos podem adicionar materiais.');
-        return;
-      }
-      if (!selectedProduto?.id) {
-        alert('Selecione um produto primeiro.');
-        return;
-      }
+      if (!IS_TECH) return alert('Somente técnicos podem adicionar materiais.');
+      if (!selectedProduto?.id) return alert('Selecione um produto primeiro.');
 
       const tipo = getTipoLanc();
       const depId = getDepositoId();
@@ -1198,8 +1381,7 @@
         .map((x) => ({ local_id: Number(x.id), qtd: Number(x.qty) }));
 
       if (!noteirosSelecionados.length && !itensLocaisCarrinho.length) {
-        alert('Selecione algum ID único ou quantidade em pelo menos um local.');
-        return;
+        return alert('Selecione algum ID único ou quantidade em pelo menos um local.');
       }
 
       const totalSelecionado =
@@ -1207,15 +1389,13 @@
         itensLocaisCarrinho.reduce((acc, it) => acc + (it.qtd || 0), 0);
 
       if (tipo === 'S' && totalSelecionado > (saldoAtual || 0)) {
-        alert(`Quantidade solicitada (${totalSelecionado}) excede o saldo disponível (${saldoAtual}).`);
-        return;
+        return alert(`Quantidade solicitada (${totalSelecionado}) excede o saldo disponível (${saldoAtual}).`);
       }
 
       for (const it of itensLocaisCarrinho) {
         const ref = CART.get(it.local_id);
         if (ref && it.qtd > (Number(ref.saldo) || 0)) {
-          alert(`Quantidade no local ${it.local_id} excede o saldo (${ref.saldo}).`);
-          return;
+          return alert(`Quantidade no local ${it.local_id} excede o saldo (${ref.saldo}).`);
         }
       }
 
@@ -1223,6 +1403,7 @@
         produto_id: selectedProduto.id,
         sku: selectedProduto.sku || undefined,
         tipo,
+        tipo_lancamento: tipo,
         deposito_id: depId,
         galpao_id: galId,
         autoriza,
@@ -1247,7 +1428,6 @@
 
         if (NOTEIROS_CACHE.length) renderNoteirosUI(NOTEIROS_CACHE);
 
-        // zera locais
         CART.clear();
         $$('#lista_locais_saldo .loc-row input.qty').forEach((inp) => (inp.value = '0'));
         $$('#lista_locais_saldo .loc-row .ck-loc').forEach((ck) => (ck.checked = false));
@@ -1263,7 +1443,7 @@
   }
 
   // ===========================================================
-  // FALLBACK SUBMIT DO FORM (se você colocar submit no futuro)
+  // FALLBACK SUBMIT DO FORM
   // ===========================================================
   function bindAddItem() {
     const form = $('#frm-item');
@@ -1272,14 +1452,8 @@
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
 
-      if (!IS_TECH) {
-        alert('Somente técnicos podem adicionar materiais.');
-        return;
-      }
-      if (!selectedProduto?.id) {
-        alert('Selecione um produto na busca antes de lançar.');
-        return;
-      }
+      if (!IS_TECH) return alert('Somente técnicos podem adicionar materiais.');
+      if (!selectedProduto?.id) return alert('Selecione um produto na busca antes de lançar.');
 
       const tipo = getTipoLanc();
       const dep = getDepositoId();
@@ -1288,6 +1462,7 @@
       const fd = new FormData(form);
       fd.set('produto_id', String(selectedProduto.id));
       fd.set('tipo_lancamento', tipo);
+      fd.set('tipo', tipo);
       fd.set('deposito_id', String(dep));
       fd.set('galpao_id', String(gal));
 
@@ -1300,6 +1475,7 @@
             form.querySelectorAll('input,select,textarea').forEach((el) => (el.disabled = true));
           },
         );
+
         const j = await resp.json().catch(() => null);
         if (!resp.ok || j?.ok === false) throw new Error(j?.error || j?.message || 'Falha ao adicionar item.');
 
@@ -1323,21 +1499,14 @@
     if (!btn || !R.itemLancar) return;
 
     btn.addEventListener('click', async () => {
-      if (!IS_TECH) {
-        alert('Somente técnicos podem lançar no estoque.');
-        return;
-      }
+      if (!IS_TECH) return alert('Somente técnicos podem lançar no estoque.');
 
-      // não existe checkbox no seu blade, então usamos o fallback:
       const ids = ITEMS_CACHE
         .filter((x) => !x.lancamento_id && String(x.autoriza) === '1')
         .map((x) => Number(x.id))
         .filter(Boolean);
 
-      if (!ids.length) {
-        alert('Nenhum item pendente/autorizado para lançar.');
-        return;
-      }
+      if (!ids.length) return alert('Nenhum item pendente/autorizado para lançar.');
       if (!confirm(`Lançar no estoque ${ids.length} item(ns)?`)) return;
 
       const fd = new FormData();
@@ -1376,29 +1545,32 @@
         return;
       }
 
-      ul.innerHTML = rows.map((a) => {
-        const tipo = escapeHtml((a.tipo || 'ARQ').toString().toUpperCase());
-        const desc = escapeHtml(a.descricao || 'Sem descrição');
-        let arq = (a.arquivo || '').toString().trim();
-        if (arq) arq = arq.replace(/^public\//, 'storage/').replace(/^\/+/, '');
-        const href = arq ? `/${arq}` : '';
-        const dt = fmtDT(a.created_at);
+      ul.innerHTML = rows
+        .map((a) => {
+          const tipo = escapeHtml((a.tipo || 'ARQ').toString().toUpperCase());
+          const desc = escapeHtml(a.descricao || 'Sem descrição');
+          let arq = (a.arquivo || '').toString().trim();
+          if (arq) arq = arq.replace(/^public\//, 'storage/').replace(/^\/+/, '');
+          const href = arq ? `/${arq}` : '';
+          const dt = fmtDT(a.created_at);
 
-        return `
+          return `
           <li class="list-group-item d-flex justify-content-between align-items-center">
             <div>
               <div><strong>${tipo}</strong> — ${desc}</div>
               <small class="text-muted">${dt}</small>
             </div>
-            ${arq
-            ? `<a class="btn btn-sm btn-outline-secondary" href="${href}" target="_blank" rel="noopener">
+            ${
+              arq
+                ? `<a class="btn btn-sm btn-outline-secondary" href="${href}" target="_blank" rel="noopener">
                      <i class="fa fa-download"></i> Abrir
                    </a>`
-            : ''
-          }
+                : ''
+            }
           </li>
         `;
-      }).join('');
+        })
+        .join('');
     } catch (e) {
       console.error('[ANEXOS] erro:', e);
       ul.innerHTML = '<li class="list-group-item text-danger text-center">Erro ao carregar.</li>';
@@ -1412,10 +1584,7 @@
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
 
-      if (!IS_TECH) {
-        alert('Somente técnicos podem anexar arquivos.');
-        return;
-      }
+      if (!IS_TECH) return alert('Somente técnicos podem anexar arquivos.');
 
       const fd = new FormData(form);
 
@@ -1450,10 +1619,7 @@
     const osActions = document.getElementById('os-actions');
 
     btn.addEventListener('click', async () => {
-      if (!IS_TECH) {
-        alert('Somente técnicos podem gerar OS.');
-        return;
-      }
+      if (!IS_TECH) return alert('Somente técnicos podem gerar OS.');
 
       const obs = prompt('Observação para a OS (opcional):') || '';
       const fd = new FormData();
@@ -1472,15 +1638,16 @@
         if (osInfo) {
           osInfo.style.display = '';
           osInfo.innerHTML = j.already
-            ? `<span class="text-warning"><i class="fa fa-info-circle"></i> OS já existia.</span> ${j.os_numero ? `Nº <strong>${escapeHtml(j.os_numero)}</strong>` : ''
-            }`
-            : `<span class="text-success"><i class="fa fa-check-circle"></i> OS gerada!</span> ${j.os_numero ? `Nº <strong>${escapeHtml(j.os_numero)}</strong>` : ''
-            }`;
+            ? `<span class="text-warning"><i class="fa fa-info-circle"></i> OS já existia.</span> ${
+                j.os_numero ? `Nº <strong>${escapeHtml(j.os_numero)}</strong>` : ''
+              }`
+            : `<span class="text-success"><i class="fa fa-check-circle"></i> OS gerada!</span> ${
+                j.os_numero ? `Nº <strong>${escapeHtml(j.os_numero)}</strong>` : ''
+              }`;
         }
 
         const printUrl =
-          j.print_url ||
-          (R.ordemPrintTmpl && j.os_id ? String(R.ordemPrintTmpl).replace('__ID__', j.os_id) : '');
+          j.print_url || (R.ordemPrintTmpl && j.os_id ? String(R.ordemPrintTmpl).replace('__ID__', j.os_id) : '');
 
         if (osActions && printUrl) {
           const btnPrint = document.createElement('a');
@@ -1488,8 +1655,9 @@
           btnPrint.href = printUrl;
           btnPrint.target = '_blank';
           btnPrint.rel = 'noopener';
-          btnPrint.innerHTML = `<i class="fa fa-print"></i> Imprimir OS ${j.os_numero ? `<span class="text-monospace">(${escapeHtml(j.os_numero)})</span>` : ''
-            }`;
+          btnPrint.innerHTML = `<i class="fa fa-print"></i> Imprimir OS ${
+            j.os_numero ? `<span class="text-monospace">(${escapeHtml(j.os_numero)})</span>` : ''
+          }`;
 
           btn.replaceWith(btnPrint);
         } else {
@@ -1502,7 +1670,6 @@
         }
 
         if (printUrl) openOSPrint(printUrl);
-
         alert(j.already ? 'Já havia uma OS para este chamado.' : 'OS gerada com sucesso!');
       } catch (e) {
         alert(e.message || 'Erro ao gerar OS.');
@@ -1516,7 +1683,6 @@
   // BOOT
   // ===========================================================
   document.addEventListener('DOMContentLoaded', async () => {
-    // status inicial: pega do badge e normaliza
     const currentText = (($('#show-status')?.textContent || '').trim().toLowerCase()).replace(/\s+/g, '_');
     if (currentText) setStatusUI(currentText);
 
@@ -1525,6 +1691,9 @@
 
     bindComentar();
     await loadComentarios();
+
+    // ✅ sincroniza depósito/galpão e carrega dados dinâmicos
+    syncDepositoGalpaoUI();
 
     bindBuscaProduto();
     bindBuscaNoteiros();
@@ -1542,7 +1711,6 @@
 
     bindGerarOS();
 
-    // inicializa contadores
     updateIndisponivel();
   });
 })();

@@ -51,11 +51,9 @@
         <li class="cm-side-nav__title mt-2">Cadastro</li>
 
         {{-- Materiais e Produtos --}}
-        <li class="cm-side-nav__item {{ request()->routeIs('estoque.cadastro.produtos.*') ? 'is-active' : '' }}">
-            <a href="" class="cm-side-nav__link">
-                <span class="cm-side-nav__icon">
-                    <i class="fa-solid fa-cubes"></i>
-                </span>
+        <li class="cm-side-nav__item {{ request()->routeIs('estoque.produtos.*') ? 'is-active' : '' }}">
+            <a href="{{ route('estoque.produtos.index') }}" class="cm-side-nav__link">
+                <span class="cm-side-nav__icon"><i class="fa-solid fa-cubes"></i></span>
                 <span>
                     Materiais e Produtos<br>
                     <small>Cadastro de itens</small>

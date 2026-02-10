@@ -1,225 +1,344 @@
-<div class="sc-page sc-page--prod">
-    <div class="col-sm-12">
-        <div class="container-fluid product-report-wrapper">
+@extends('layouts.simple.master')
 
-            {{-- PAGE HEADER --}}
-            <div class="page-header mb-3">
-                <div class="page-header__inner d-flex align-items-center justify-content-between gap-3 flex-wrap">
-                    <div class="d-flex align-items-center gap-3">
-                        <div class="ph-icon d-none d-sm-inline-flex me-2">
-                            <i class="bi bi-box-seam"></i>
-                        </div>
-                        <div>
-                            <h1 class="page-title mb-0">Materiais e Produtos</h1>
-                            <div class="page-subtitle text-muted small">
-                                Cadastre, consulte e gerencie seus produtos e fornecedores.
-                            </div>
-                        </div>
-                    </div>
+@section('title', 'Materiais e Produtos')
 
-                    <nav aria-label="breadcrumb" class="ms-auto">
-                        <ol class="breadcrumb mb-0 small">
-                            <li class="breadcrumb-item">
-                                <a href="{{ url('/') }}" class="text-decoration-none">Início</a>
-                            </li>
-                            <li class="breadcrumb-item">Supply Chain</li>
-                            <li class="breadcrumb-item active" aria-current="page">Materiais e Produtos</li>
-                        </ol>
-                    </nav>
+@section('css')
+    @include('estoque.partials.styles')
+
+    {{-- ✅ DataTables (CSS) — Bootstrap 5 --}}
+    <link rel="stylesheet" type="text/css" href="{{ asset('assets/css/vendors/dataTables.bootstrap5.css') }}">
+    <link rel="stylesheet" type="text/css" href="{{ asset('assets/css/vendors/buttons.bootstrap5.css') }}">
+
+    {{-- Select2 + SweetAlert --}}
+    <link rel="stylesheet" type="text/css" href="{{ asset('assets/css/vendors/select2.css') }}">
+    <link rel="stylesheet" type="text/css" href="{{ asset('assets/css/vendors/sweetalert2.css') }}">
+
+    <style>
+        /* =========================================================
+           PRODUTOS — AJUSTES (DT + Offcanvas)
+        ========================================================== */
+
+        /* Evita corte de paginação (tema) */
+        #retorno_produtos,
+        #retorno_produtos .cm-card,
+        #retorno_produtos .rel-card,
+        #retorno_produtos .card,
+        #retorno_produtos .card-body { overflow: visible !important; }
+
+        #retorno_produtos .cm-card,
+        #retorno_produtos .rel-card {
+            height: auto !important;
+            min-height: 0 !important;
+        }
+
+        /* Toolbar (botões) */
+        #produtos-dt-toolbar { min-height: 34px; }
+        .dt-buttons{ display:flex; gap:.5rem; flex-wrap:wrap; }
+        .dt-buttons .btn{ margin:0 !important; }
+
+        /* wrappers */
+        .dataTables_wrapper{ padding-bottom: 1rem; }
+
+        #produtos_wrapper .dataTables_length,
+        #produtos_wrapper .dataTables_filter{ margin-bottom: 1rem; }
+
+        #produtos_wrapper .dataTables_filter input{
+            margin-left:.5rem;
+            padding:.375rem .75rem;
+            border:1px solid #ced4da;
+            border-radius:.5rem;
+        }
+
+        #produtos_wrapper .dataTables_info{
+            padding-top:.5rem;
+            display:block;
+        }
+
+        /* =========================================================
+           ✅ PAGINAÇÃO — BASE (vai pegar quando o tema não brigar)
+        ========================================================== */
+
+        #produtos_wrapper .dataTables_paginate,
+        #produtos_paginate{
+            width:100% !important;
+            display:flex !important;
+            justify-content:center !important; /* troque para flex-end se quiser à direita */
+            align-items:center !important;
+            gap:.35rem !important;
+            float:none !important;
+            clear:both !important;
+            text-align:center !important;
+            padding-top:.75rem !important;
+            margin-top:.75rem !important;
+        }
+
+        /* ----- DataTables default (a.paginate_button) ----- */
+        #produtos_paginate a.paginate_button{
+            border:1px solid #dee2e6 !important;
+            background:#fff !important;
+            background-image:none !important;
+            color:#0d6efd !important;
+            padding:.35rem .65rem !important;
+            margin:0 !important;
+            border-radius:.6rem !important;
+            font-weight:600 !important;
+            line-height:1.1 !important;
+            text-decoration:none !important;
+            box-shadow:none !important;
+            outline:none !important;
+        }
+        #produtos_paginate a.paginate_button:hover{
+            background:#f8f9fa !important;
+            border-color:#adb5bd !important;
+            color:#0b5ed7 !important;
+        }
+        #produtos_paginate a.paginate_button.current{
+            background:#0d6efd !important;
+            border-color:#0d6efd !important;
+            color:#fff !important;
+            box-shadow:0 4px 10px rgba(13,110,253,.18) !important;
+        }
+        #produtos_paginate a.paginate_button.disabled{
+            opacity:.45 !important;
+            cursor:not-allowed !important;
+            color:#6c757d !important;
+            background:#fff !important;
+            border-color:#dee2e6 !important;
+        }
+
+        /* ----- Bootstrap renderer (ul.pagination / .page-link) ----- */
+        #produtos_paginate ul.pagination{ margin:0 !important; gap:.35rem !important; }
+        #produtos_paginate .page-item .page-link{
+            border:1px solid #dee2e6 !important;
+            background:#fff !important;
+            color:#0d6efd !important;
+            padding:.35rem .65rem !important;
+            border-radius:.6rem !important;
+            font-weight:600 !important;
+            line-height:1.1 !important;
+            box-shadow:none !important;
+        }
+        #produtos_paginate .page-item .page-link:hover{
+            background:#f8f9fa !important;
+            border-color:#adb5bd !important;
+            color:#0b5ed7 !important;
+        }
+        #produtos_paginate .page-item.active .page-link{
+            background:#0d6efd !important;
+            border-color:#0d6efd !important;
+            color:#fff !important;
+        }
+        #produtos_paginate .page-item.disabled .page-link{
+            opacity:.45 !important;
+            cursor:not-allowed !important;
+        }
+
+        /* Tabela */
+        #produtos thead th,
+        #produtos tbody td{
+            text-align:left !important;
+            white-space:nowrap;
+            vertical-align:middle;
+        }
+        #produtos thead th{
+            color:#212529 !important;
+            background-color:#f8f9fa !important;
+            font-weight:700;
+        }
+
+        /* Foto do produto */
+        .photo-box{
+            width:56px; height:56px;
+            border:1px solid #e9ecef;
+            border-radius:12px;
+            overflow:hidden;
+            display:inline-flex;
+            align-items:center;
+            justify-content:center;
+            background:#fff;
+        }
+        .photo-img{ width:100%; height:100%; object-fit:cover; display:block; }
+        .photo-empty{ font-size:18px; color:#9aa0a6; }
+
+        /* =========================================================
+           ✅ OFFCANVAS — fix viewport + sem transparência
+        ========================================================== */
+        html, body { height:100% !important; }
+
+        .offcanvas-backdrop{
+            z-index:19998 !important;
+            opacity:.55 !important;
+        }
+
+        #offcanvasProdutoView{
+            width:520px !important;
+            max-width:92vw;
+            position:fixed !important;
+            top:0 !important; bottom:0 !important;
+            right:0 !important; left:auto !important;
+            margin:0 !important;
+            z-index:19999 !important;
+            background:#fff !important;
+            opacity:1 !important;
+            box-shadow:-12px 0 32px rgba(0,0,0,.12);
+            border-left:1px solid #e9ecef;
+        }
+
+        #offcanvasProdutoView.offcanvas-end{ transform:translateX(100%) !important; }
+        #offcanvasProdutoView.offcanvas-end.show{ transform:none !important; }
+
+        #offcanvasProdutoView.offcanvas{
+            display:flex !important;
+            flex-direction:column !important;
+            height:100vh !important;
+        }
+
+        #offcanvasProdutoView .offcanvas-header,
+        #offcanvasProdutoView .offcanvas-body,
+        #offcanvasProdutoViewBody{
+            background:#fff !important;
+            opacity:1 !important;
+        }
+
+        #offcanvasProdutoView .offcanvas-body{
+            padding:0 !important;
+            overflow:hidden !important;
+            min-height:0 !important;
+            flex:1 1 auto !important;
+        }
+
+        /* Select2 z-index */
+        .select2-container{ z-index:20050 !important; }
+        .select2-dropdown{ z-index:20060 !important; }
+
+        @media (max-width:768px){
+            #offcanvasProdutoView{ width:100% !important; max-width:100vw; }
+            #produtos_wrapper .dataTables_paginate{ flex-wrap:wrap; }
+            #produtos thead th, #produtos tbody td{ font-size:.875rem; padding:.5rem .25rem; }
+            .photo-box{ width:40px; height:40px; }
+        }
+    </style>
+@endsection
+
+@section('main_content')
+    <div class="container-fluid mt-3">
+        <div class="row">
+            <div class="col-lg-3 col-xl-2">
+                @include('estoque.partials.sidebar')
+            </div>
+
+            <div class="col-lg-9 col-xl-10">
+                <div id="retorno_produtos">
+                    @include('supplyChain.cadastros.produtos.partials.index')
                 </div>
             </div>
-            {{-- /PAGE HEADER --}}
-
-            <div class="row">
-                <div class="col-12">
-                    <div class="card">
-                        <div class="card-header card-no-border">
-                            <div class="card-header-right-icon">
-                                <a class="btn btn-primary f-w-500" id="btn_grupo_bens" onclick="CadProdutos();">
-                                    Incluir Produtos
-                                </a>
-                            </div>
-                        </div>
-
-                        <div class="card-body">
-                            <div class="product-report">
-                                <div class="recent-table table-responsive custom-scrollbar">
-
-                                    {{-- helper para resolver foto (image_url > anexo > null) --}}
-                                    @php
-                                        $fotoProduto = function ($prod) {
-                                            if (!empty($prod->image_url)) {
-                                                return $prod->image_url;
-                                            }
-                                            if (!empty($prod->anexo)) {
-                                                return asset('storage/produtos/' . ltrim($prod->anexo, '/'));
-                                            }
-                                            return null; // sem imagem => usa ícone
-                                        };
-                                    @endphp
-
-                                    <table class="table" id="produtos">
-                                        <thead>
-                                            <tr>
-                                                <th class="text-start">ID</th>
-                                                <th class="text-start">Código(SKU)</th>
-                                                {{-- FOTO após o SKU --}}
-                                                <th class="text-start no-export col-img">Foto</th>
-                                                <th class="text-start">Apelido</th>
-                                                <th class="text-start">Nome</th>
-                                                <th class="text-start">Unidade</th>
-                                                <th class="text-start">Fornecedor</th>
-                                                <th class="text-start">Status</th>
-                                                <th class="text-start no-export">Ações</th>
-                                                {{-- Colunas ocultas (usadas em export/detalhes) --}}
-
-                                                <th style="display:none;">CÓDIGO FORNECEDOR NOTA</th>
-                                                <th style="display:none;">CATEGORIA</th>
-                                                <th style="display:none;">NCM</th>
-                                                <th style="display:none;">CEST</th>
-                                                <th style="display:none;">VALOR</th>
-                                                <th style="display:none;">%ICMS</th>
-                                                <th style="display:none;">%IPI</th>
-                                                <th style="display:none;">%PIS</th>
-                                                <th style="display:none;">%COFINS</th>
-                                                <th style="display:none;">%ICMS ST</th>
-                                                <th style="display:none;">PISCO MONOFÁSICO</th>
-                                                <th style="display:none;">DISTRITO</th>
-                                                <th style="display:none;">CNPJ</th>
-                                                <th style="display:none;">INSCRIÇÃO ESTADUAL</th>
-                                                <th style="display:none;">CEP</th>
-                                                <th style="display:none;">ENDEREÇO</th>
-                                                <th style="display:none;">NÚMERO</th>
-                                                <th style="display:none;">BAIRRO</th>
-                                                <th style="display:none;">TELEFONE</th>
-                                                <th style="display:none;">VENDEDOR</th>
-                                                <th style="display:none;">ESTOQUE MÍNIMO</th>
-                                                <th style="display:none;">ESTOQUE MÁXIMO</th>
-                                                <th style="display:none;">PRAZO REPOSIÇÃO</th>
-                                                <th style="display:none;">OBSERVAÇÃO</th>
-                                            </tr>
-                                        </thead>
-
-                                        <tbody>
-                                            @foreach ($produtos as $prod)
-                                                @php $foto = $fotoProduto($prod); @endphp
-                                                <tr>
-                                                    <td>{{ $prod->id }}</td>
-                                                    <td>{{ $prod->sku }}</td>
-
-                                                    {{-- FOTO (maior) com fallback ícone --}}
-                                                    <td class="td-foto text-center">
-                                                        <div class="photo-box">
-                                                            @if ($prod->foto_url)
-                                                                <img loading="lazy" src="{{ $prod->foto_url }}"
-                                                                    class="photo-img" alt="Foto do produto"
-                                                                    onerror="this.classList.add('d-none'); this.nextElementSibling.classList.remove('d-none');">
-                                                                <div class="photo-empty d-none" title="Sem imagem">
-                                                                    <i class="fa-solid fa-image"></i>
-                                                                </div>
-                                                            @else
-                                                                <div class="photo-empty" title="Sem imagem">
-                                                                    <i class="fa-solid fa-image"></i>
-                                                                </div>
-                                                            @endif
-                                                        </div>
-                                                    </td>
-                                                    <td class="text-start">{{ $prod->apelido }}</td>
-                                                    {{-- Nome / Unidade / Fornecedor (mantidos na mesma ordem do THEAD) --}}
-                                                    <td>{{ $prod->nome_descricao }}</td>
-                                                    <td class="text-start">{{ $prod->unidade_descricao }}</td>
-                                                    <td class="text-start">
-                                                        @if ($prod->fornecedor_id)
-                                                            {{ $prod->nome_fantasia ?? $prod->nome }}
-                                                            <span class="badge bg-info ms-1"
-                                                                title="Preferencial">P1</span>
-                                                        @else
-                                                            —
-                                                        @endif
-                                                    </td>
-
-                                                    {{-- Status --}}
-                                                    <td class="text-start">
-                                                        {{ $prod->status_descricao ?? ($prod->id_status == 1 ? 'Ativo' : 'Inativo') }}
-                                                    </td>
-
-                                                    {{-- Ações --}}
-                                                    <td class="no-export">
-                                                        <div class="common-align gap-2 justify-content-start">
-                                                            {{-- Visualizar --}}
-                                                            <a href="javascript:void(0)" class="link-visualizar-prod"
-                                                                data-id="{{ $prod->id }}" title="Visualizar">
-                                                                <i class="fa-regular fa-eye"
-                                                                    style="font-size:18px;"></i>
-                                                            </a>
-
-                                                            {{-- Editar --}}
-                                                            <a href="javascript:void(0)" class="link-editar-prod"
-                                                                data-id="{{ $prod->id }}" title="Editar">
-                                                                <i class="fa-solid fa-pen-to-square"
-                                                                    style="font-size:18px;"></i>
-                                                            </a>
-
-                                                            {{-- Remover (Desativar) --}}
-                                                            <a href="javascript:void(0)" class="link-desativar-prod"
-                                                                data-id="{{ $prod->id }}" title="Desativar">
-                                                                <i class="fa-solid fa-trash-can"
-                                                                    style="font-size:18px;"></i>
-                                                            </a>
-
-                                                            {{-- Ativar/Desativar --}}
-                                                            <!-- <div class="d-inline-flex align-items-center ms-2"
-                                                                title="Ativar/Inativar">
-                                                                <label class="switch mb-0">
-                                                                    <input type="checkbox" class="toggle-status-prod"
-                                                                        data-id="{{ $prod->id }}"
-                                                                        onclick="getValueProd(this)"
-                                                                        {{ $prod->id_status == 1 ? 'checked' : '' }}>
-                                                                    <span class="switch-state bg-primary"></span>
-                                                                </label>
-                                                            </div>-->
-                                                        </div>
-                                                    </td>
-
-                                                    {{-- Ocultas --}}
-                                                    <td style="display:none;">{{ $prod->cod_forn_nota }}</td>
-                                                    <td style="display:none;">{{ $prod->tipo_item_descricao }}</td>
-                                                    <td style="display:none;">{{ $prod->ncm_id }}</td>
-                                                    <td style="display:none;">{{ $prod->cest }}</td>
-                                                    <td style="display:none;">{{ $prod->preco }}</td>
-                                                    <td style="display:none;">{{ $prod->icms }}</td>
-                                                    <td style="display:none;">{{ $prod->ipi }}</td>
-                                                    <td style="display:none;">{{ $prod->pis }}</td>
-                                                    <td style="display:none;">{{ $prod->cofins }}</td>
-                                                    <td style="display:none;">{{ $prod->icms_st }}</td>
-                                                    <td style="display:none;">{{ $prod->pisco_monofasico }}</td>
-                                                    <td style="display:none;">{{ $prod->distrito }}</td>
-                                                    <td style="display:none;">{{ $prod->cnpj }}</td>
-                                                    <td style="display:none;">{{ $prod->inscricao_estadual ?? '' }}
-                                                    </td>
-                                                    <td style="display:none;">{{ $prod->cep }}</td>
-                                                    <td style="display:none;">{{ $prod->endereco }}</td>
-                                                    <td style="display:none;">{{ $prod->numero }}</td>
-                                                    <td style="display:none;">{{ $prod->bairro }}</td>
-                                                    <td style="display:none;">{{ $prod->telefone }}</td>
-                                                    <td style="display:none;">{{ $prod->vendedor }}</td>
-                                                    <td style="display:none;">{{ $prod->estoque_minimo }}</td>
-                                                    <td style="display:none;">{{ $prod->estoque_maximo }}</td>
-                                                    <td style="display:none;">{{ $prod->prazo_reposicao }}</td>
-                                                    <td style="display:none;">{{ $prod->obs }}</td>
-                                                </tr>
-                                            @endforeach
-                                        </tbody>
-                                    </table>
-
-                                </div>
-                            </div>
-
-                        </div>
-                    </div>
-                </div>
-            </div>
-
         </div>
     </div>
-</div>
+
+    {{-- Offcanvas fixo fora do partial --}}
+    <div class="offcanvas offcanvas-end" tabindex="-1" id="offcanvasProdutoView"
+         aria-labelledby="offcanvasProdutoViewLabel"
+         data-bs-scroll="false" data-bs-backdrop="true">
+        <div class="offcanvas-header border-bottom">
+            <h5 class="offcanvas-title" id="offcanvasProdutoViewLabel">Detalhes do Produto</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button>
+        </div>
+
+        <div class="offcanvas-body">
+            <div id="offcanvasProdutoViewBody">
+                <div class="p-3 text-muted small">Carregando…</div>
+            </div>
+        </div>
+    </div>
+@endsection
+
+@section('scripts')
+    <script src="{{ asset('assets/js/prism/prism.min.js') }}"></script>
+    <script src="{{ asset('assets/js/clipboard/clipboard.min.js') }}"></script>
+    <script src="{{ asset('assets/js/custom-card/custom-card.js') }}"></script>
+    <script src="{{ asset('assets/js/sweet-alert/app.js') }}"></script>
+    <script src="{{ asset('assets/js/tooltip-init.js') }}"></script>
+
+    <script src="{{ asset('assets/js/select2/select2.full.min.js') }}"></script>
+
+    <script src="{{ asset('assets/js/datatable/datatables/jquery.dataTables.min.js') }}"></script>
+    <script src="{{ asset('assets/js/datatable/datatables/dataTables.bootstrap5.js') }}"></script>
+
+    {{-- SweetAlert2 (uma vez só) --}}
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+
+    <script>
+        const _baseProdutos = @json(url('estoque/produtos'));
+        const _baseImgs     = @json(url('estoque/produtos/imagens'));
+
+        window.SC_ROUTES = Object.assign({}, window.SC_ROUTES || {}, {
+            produtosIndex: @json(route('estoque.produtos.index')),
+            produtosCad:   @json(route('estoque.produtos.cad')),
+            produtosCreate:@json(route('estoque.produtos.create')),
+
+            pegarFornecedor: @json(route('estoque.produtos.pegar_fornecedor')),
+            ncmList:         @json(route('estoque.produtos.ncm.list')),
+
+            produtosEditTpl:     _baseProdutos + '/__ID__/edit',
+            produtosUpdateTpl:   _baseProdutos + '/__ID__',
+            produtosViewTpl:     _baseProdutos + '/__ID__/view',
+            produtosDesativarTpl:_baseProdutos + '/__ID__/desativar',
+
+            imgPrincipalTpl: _baseImgs + '/__ID__/principal',
+            imgRemoverTpl:   _baseImgs + '/__ID__',
+            imgParcialTpl:   _baseImgs + '/__ID__',
+        });
+
+        // Blindagem: garante que o offcanvas está no <body>
+        (function () {
+            const el = document.getElementById('offcanvasProdutoView');
+            if (!el) return;
+            if (el.parentElement !== document.body) document.body.appendChild(el);
+            el.setAttribute('data-bs-scroll', 'false');
+            el.setAttribute('data-bs-backdrop', 'true');
+        })();
+    </script>
+
+    <script src="{{ asset('assets/js/produtos.js') }}"></script>
+
+    {{-- ✅ CSS FINAL (prioridade máxima, vence tema que carrega depois) --}}
+    <style>
+        #produtos_paginate,
+        #produtos_wrapper .dataTables_paginate{
+            display:flex !important;
+            justify-content:center !important;
+            gap:.35rem !important;
+            padding-top:.75rem !important;
+            margin-top:.75rem !important;
+            float:none !important;
+            width:100% !important;
+        }
+
+        #produtos_paginate .paginate_button{
+            border:1px solid #dee2e6 !important;
+            background:#fff !important;
+            color:#0d6efd !important;
+            padding:.35rem .65rem !important;
+            border-radius:.6rem !important;
+            margin:0 !important;
+            text-decoration:none !important;
+            box-shadow:none !important;
+            background-image:none !important;
+        }
+
+        #produtos_paginate .paginate_button:hover{
+            background:#f8f9fa !important;
+            border-color:#adb5bd !important;
+        }
+
+        #produtos_paginate .paginate_button.current{
+            background:#0d6efd !important;
+            border-color:#0d6efd !important;
+            color:#fff !important;
+        }
+
+        #produtos_paginate .paginate_button.disabled{
+            opacity:.45 !important;
+        }
+    </style>
+@endsection

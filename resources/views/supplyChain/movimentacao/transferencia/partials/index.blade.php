@@ -1,8 +1,15 @@
 {{-- resources/views/estoque/transferencias/partials/index.blade.php --}}
+@php
+    // Depósitos bloqueados como DESTINO na transferência
+    // Regra atual no JS: Dep 7 bloqueado; Dep 4 permitido SOMENTE Galpão 14 (Manutenção)
+    $depositosConsumo = [7];
+@endphp
+
 <div class="container-fluid tp-page"
      data-url-noteiros="{{ route('estoque.transferencias.noteiros') }}"
      data-url-noteiros-endereco="{{ route('estoque.transferencias.noteiros_por_endereco') }}"
-     data-placeholder-noteiros="Selecione ou digite o ID único">
+     data-placeholder-noteiros="Selecione ou digite o ID único"
+     data-depositos-consumo='@json($depositosConsumo)'>
 
     {{-- CSRF para AJAX --}}
     <input type="hidden" id="csrf_token" value="{{ csrf_token() }}">
@@ -23,11 +30,7 @@
 
                     {{-- Ações (lado direito, igual Entrada) --}}
                     <div class="d-flex align-items-center gap-2">
-                        {{-- Exemplo opcional:
-                        <button type="button" class="btn btn-primary btn-sm">
-                            Nova Transferência
-                        </button>
-                        --}}
+                        {{-- ações futuras --}}
                     </div>
                 </div>
             </div>
@@ -85,56 +88,67 @@
 
             {{-- ===================== RESUMO ===================== --}}
             <section class="tp-section tp-resumo d-none" id="card_resumo" aria-live="polite">
-                <div class="d-flex align-items-center justify-content-between flex-wrap gap-3 mb-2">
-                    <h6 class="mb-0">Resumo de Armazenamento</h6>
-                </div>
 
                 <div class="row g-3 align-items-start resumo-grid">
+                    {{-- TABELA MODERNA --}}
                     <div class="col-12 col-xl-9">
-                        <div class="table-responsive mb-0">
-                            <table class="table table-sm table-striped align-middle table-compact" id="tbl_resumo">
-                                <thead class="table-light">
-                                <tr>
-                                    <th>Depósito</th>
-                                    <th>Galpão</th>
-                                    <th>Rua</th>
-                                    <th>Local</th>
-                                    <th class="text-end">Entradas (E)</th>
-                                    <th class="text-end">Transf. Ent. (TE)</th>
-                                    <th class="text-end">Saídas (S)</th>
-                                    <th class="text-end">Transf. Saída (TS)</th>
-                                    <th class="text-end">Reservado</th>
-                                    <th class="text-end">Disponível</th>
-                                    <th class="text-center">Efetivar</th>
-                                </tr>
-                                </thead>
-                                <tbody></tbody>
-                                <tfoot class="table-light">
-                                <tr>
-                                    <th colspan="4" class="text-end">Totais:</th>
-                                    <th class="text-end" id="ft_e">0</th>
-                                    <th class="text-end" id="ft_te">0</th>
-                                    <th class="text-end" id="ft_s">0</th>
-                                    <th class="text-end" id="ft_ts">0</th>
-                                    <th class="text-end" id="ft_reservado">0</th>
-                                    <th class="text-end fw-semibold" id="ft_disponivel">0</th>
-                                    <th></th>
-                                </tr>
-                                </tfoot>
-                            </table>
-                        </div>
+                        <div class="resumo-estoque-card">
+                            {{-- Header Gradiente --}}
+                            <div class="resumo-header">
+                                <div>
+                                    <h5 class="mb-0">Resumo de Estoque por Endereço</h5>
+                                    <small style="opacity: 0.9;" id="resumo_produto_nome">—</small>
+                                </div>
+                                <div class="text-end">
+                                    <div class="badge bg-white text-primary px-3 py-2">
+                                        <strong id="resumo_total_enderecos">0</strong> endereços
+                                    </div>
+                                </div>
+                            </div>
 
-                        <div id="dep8_hint" class="alert alert-secondary py-2 px-3 small d-none mt-2" role="note">
-                            <strong>Atenção:</strong> os movimentos dos <strong>depósitos 4 (Manutenção) e 7 (Montagem) são depósitos de Consumo/Saída</strong>
-                            são exibidos apenas para rastreio e <u>não entram nos totais</u> (E, TE, S, TS, Reservado e Disponível).
-                            <br>
-                            <small class="text-muted">
-                                Exceção: o endereço no <strong>Depósito 4 (Manutenção) / Galpão 9 (Almoxarifado)</strong>
-                                é tratado como endereço normal (entra nos totais e permite transferência).
-                            </small>
+                            {{-- Tabela --}}
+                            <div class="table-responsive">
+                                <table class="table resumo-table mb-0" id="tbl_resumo">
+                                    <thead>
+                                    <tr>
+                                        <th style="text-align: left; width: 25%;">Local</th>
+                                        <th style="width: 9%;">Entradas<br>(E)</th>
+                                        <th style="width: 9%;">Transf.<br>Ent. (TE)</th>
+                                        <th style="width: 9%;">Saídas<br>(S)</th>
+                                        <th style="width: 9%;">Transf.<br>Saída (TS)</th>
+                                        <th style="width: 9%;">Reservado</th>
+                                        <th style="width: 11%;">Disponível</th>
+                                        <th style="width: 10%;">Ação</th>
+                                    </tr>
+                                    </thead>
+                                    <tbody></tbody>
+                                    <tfoot class="totais-row">
+                                    <tr>
+                                        <td><strong>TOTAIS:</strong></td>
+                                        <td class="text-center"><strong id="ft_e">0</strong></td>
+                                        <td class="text-center"><strong id="ft_te">0</strong></td>
+                                        <td class="text-center"><strong id="ft_s">0</strong></td>
+                                        <td class="text-center"><strong id="ft_ts">0</strong></td>
+                                        <td class="text-center"><strong id="ft_reservado">0</strong></td>
+                                        <td class="text-center">
+                                            <strong class="text-primary" style="font-size: 1.1rem;" id="ft_disponivel">0</strong>
+                                        </td>
+                                        <td></td>
+                                    </tr>
+                                    </tfoot>
+                                </table>
+                            </div>
+
+                            {{-- Footer Info --}}
+                            <div id="dep8_hint" class="info-footer d-none">
+                                <i class="bi bi-info-circle me-2"></i>
+                                <strong>Atenção:</strong> Depósitos de Consumo (4 e 7) são excluídos dos totais,
+                                exceto Depósito 4 / Galpão 9 (Montagem).
+                            </div>
                         </div>
                     </div>
 
+                    {{-- IMAGEM DO PRODUTO --}}
                     <aside class="col-12 col-xl-3">
                         <div class="card produto-aside h-100">
                             <div class="card-body d-flex flex-column align-items-center gap-3">
@@ -243,7 +257,18 @@
                                         <label for="dep_origem" class="form-label">Depósito</label>
                                         <select id="dep_origem" class="form-select">
                                             <option value="">Selecione...</option>
+                                            @foreach($depositos as $d)
+                                                <option value="{{ $d->id }}">
+                                                    {{ $d->nome }}
+                                                    @if(in_array((int)$d->id, $depositosConsumo, true))
+                                                        — (Consumo)
+                                                    @endif
+                                                </option>
+                                            @endforeach
                                         </select>
+                                        <small class="text-muted d-block mt-1">
+                                            Origem pode ser qualquer depósito/endereço (desde que tenha saldo).
+                                        </small>
                                     </div>
                                     <div class="col-12">
                                         <label for="galpao_origem" class="form-label">Galpão</label>
@@ -267,14 +292,49 @@
                         {{-- DESTINO --}}
                         <div class="col-md-6">
                             <div class="border rounded p-3 h-100">
-                                <h6 class="mb-2">Destino</h6>
+                                <div class="d-flex align-items-center justify-content-between gap-2">
+                                    <h6 class="mb-2">Destino</h6>
+                                    <span class="badge-consumo d-none" id="badge_destino_consumo">Consumo (bloqueado)</span>
+                                </div>
+
                                 <div class="row g-2">
                                     <div class="col-12">
                                         <label for="dep_destino" class="form-label">Depósito</label>
                                         <select id="dep_destino" class="form-select">
                                             <option value="">Selecione...</option>
+                                            @foreach($depositos as $d)
+                                                @php
+                                                    $id = (int) $d->id;
+
+                                                    // Somente DEP 7 bloqueado como destino
+                                                    $isBlocked = ($id === 7);
+
+                                                    // "consumo" aqui é só para rotular (e o JS lê data-depositos-consumo)
+                                                    $isConsumo = in_array($id, $depositosConsumo, true);
+                                                @endphp
+
+                                                <option value="{{ $d->id }}"
+                                                        @if($isBlocked) disabled @endif
+                                                        data-consumo="{{ $isConsumo ? 1 : 0 }}">
+                                                    {{ $d->nome }}
+                                                    @if($id === 7)
+                                                        — (Consumo: bloqueado como destino)
+                                                    @elseif($id === 4)
+                                                        — (Somente Galpão 14)
+                                                    @elseif($isConsumo)
+                                                        — (Consumo: use Chamado/Pedido de Saída)
+                                                    @endif
+                                                </option>
+                                            @endforeach
                                         </select>
+
+                                        <small class="text-muted d-block mt-1">
+                                            <strong>Depósito 7</strong> é bloqueado como destino.
+                                            <strong>Depósito 4</strong> é permitido <strong>somente</strong> para <strong>Galpão 14 (Manutenção)</strong>.
+                                            Para saída/consumo, use <strong>Chamado</strong> ou <strong>Pedido de Saída</strong>.
+                                        </small>
                                     </div>
+
                                     <div class="col-12">
                                         <label for="galpao_destino" class="form-label">Galpão</label>
                                         <select id="galpao_destino" class="form-select">
@@ -317,20 +377,24 @@
                             </label>
                             <select id="motivo_transfer" class="form-select" required>
                                 <option value="">Selecione...</option>
+                                <option>Transferência entre endereços</option>
+                                <option>Reposicionamento / Organização</option>
+                                <option>Inventário / Ajuste de endereçamento</option>
+                                <option>Transferidas de almoxarifado</option>
+                                <option>Operador</option>
+                                <option>Configuração de Placa</option>
                                 <option>Saída para teste e Manutenção</option>
                                 <option>Saída para Manutenção Interna de VLT</option>
                                 <option>Retorno pós teste ou Manutenção</option>
-                                <option>Saída para teste</option>
-                                <option>Saída Para assistência técnica- externa</option>
+                                <option>Saída Para assistência técnica - externa</option>
                                 <option>Saída para Troca de peça no VLT</option>
                                 <option>Saída para Montagem de novo VLT</option>
                                 <option>Descarte</option>
                                 <option>Saída referente a troca de peças de operadores</option>
-                                <option>Transferidas de almoxarifado</option>
-                                <option>Operador</option>
-                                <option>Configuração de Placa</option>
-                                <option>Teste Peça</option>
                             </select>
+                            <small class="text-muted d-block mt-1">
+                                Nesta tela não existe baixa/saída: a operação é sempre <strong>TS</strong> na origem + <strong>TE</strong> no destino.
+                            </small>
                         </div>
                     </div>
 
@@ -368,305 +432,362 @@
 
     {{-- ===================== STYLES ===================== --}}
     <style>
-  :root{
-    --tp-accent: #0094b5;
-    --tp-accent-2: #0b7285;
+        {!! trim(preg_replace('/^\s+|\s+$/m', '', '')) !!}
+        :root{
+            --tp-accent: #0094b5;
+            --tp-accent-2: #0b7285;
 
-    --tp-border: #ecf3fa;
-    --tp-border-2: rgba(0, 148, 181, .30);
+            --tp-border: #ecf3fa;
+            --tp-border-2: rgba(0, 148, 181, .30);
 
-    --tp-bg-1: #ffffff;
-    --tp-bg-2: #f8fafc;
-    --tp-bg-accent: rgba(0, 148, 181, .08);
-    --tp-bg-accent-2: rgba(0, 148, 181, .12);
+            --tp-bg-1: #ffffff;
+            --tp-bg-2: #f8fafc;
+            --tp-bg-accent: rgba(0, 148, 181, .08);
+            --tp-bg-accent-2: rgba(0, 148, 181, .12);
 
-    --tp-shadow-sm: 0 1px 2px rgba(15, 23, 42, .04);
-    --tp-shadow:    0 2px 6px rgba(0, 0, 0, .03);
-    --tp-shadow-lg: 0 2px 8px rgba(0, 148, 181, .15);
+            --tp-shadow-sm: 0 1px 2px rgba(15, 23, 42, .04);
+            --tp-shadow:    0 2px 6px rgba(0, 0, 0, .03);
+            --tp-shadow-lg: 0 2px 8px rgba(0, 148, 181, .15);
 
-    --tp-radius: 12px;
-    --tp-radius-lg: 16px;
+            --tp-radius: 12px;
+            --tp-radius-lg: 16px;
 
-    /* “Entrada de Mercadorias” parece ter raio maior no container */
-    --tp-master-radius: 18px;
-    --tp-master-border: #e9ecef;
-  }
+            --tp-master-radius: 18px;
+            --tp-master-border: #e9ecef;
+        }
 
-  /* ========================= CARD MASTER (padrão Entrada) ========================= */
-  .tp-master{
-    border: 1px solid var(--tp-master-border) !important;
-    border-radius: var(--tp-master-radius) !important;
-    overflow: hidden; /* recorta cantos internos igual ao print */
-    background: #fff;
-    box-shadow: none; /* Entrada é mais clean */
-  }
+        .tp-master{
+            border: 1px solid var(--tp-master-border) !important;
+            border-radius: var(--tp-master-radius) !important;
+            overflow: hidden;
+            background: #fff;
+            box-shadow: none;
+        }
+        .tp-master__body{ padding: 18px 22px !important; }
+        .tp-master hr{ margin: 1.25rem 0 !important; opacity: .65; }
+        .tp-master .card{ border-radius: 14px; }
 
-  .tp-master__body{
-    padding: 18px 22px !important; /* respiro igual Entrada */
-  }
+        .tp-header{ background: transparent; border: 0; padding: 0; box-shadow: none; }
+        .tp-section{ margin-bottom: 1rem; }
+        .tp-section:last-child{ margin-bottom: 0; }
 
-  /* Linha separadora estilo Entrada */
-  .tp-master hr{
-    margin: 1.25rem 0 !important;
-    opacity: .65;
-  }
+        .badge-consumo{
+            background-color:#ffc107;
+            color:#212529;
+            font-weight:800;
+            padding:.40rem .70rem;
+            font-size:.92rem;
+            border-radius:999px;
+            border:1px solid rgba(0,0,0,.06);
+            box-shadow:0 1px 2px rgba(0,0,0,.06);
+            white-space:nowrap;
+        }
+        .badge.text-bg-secondary{
+            background-color:#6c757d !important;
+            border:1px solid rgba(0,0,0,.05);
+        }
 
-  /* Se houver “cards dentro do card”, padroniza cantos internos */
-  .tp-master .card{
-    border-radius: 14px;
-  }
+        .tp-page .resumo-grid{ row-gap:1rem; }
+        .tp-page .table-compact>:not(caption)>*>*{ padding-top:.45rem; padding-bottom:.45rem; }
+        .tp-page #dt_ini, .tp-page #dt_fim{ min-width:150px; }
+        .tp-filtro .form-label{ font-size: .85rem; }
 
-  /* HEADER clean (igual Entrada) */
-  .tp-header{
-    background: transparent;
-    border: 0;
-    padding: 0;
-    box-shadow: none;
-  }
+        .tp-page .autocomplete-wrapper{ position:relative; padding-bottom:1.1rem; }
+        .tp-page #produto_chip,
+        .tp-page #noteiro_chip{
+            position:absolute;
+            left:0;
+            margin:0;
+            line-height:1;
+            white-space:nowrap;
+            overflow:hidden;
+            text-overflow:ellipsis;
+            max-width:100%;
+            pointer-events:none;
+            color:var(--bs-secondary-color);
+        }
 
-  /* Seções */
-  .tp-section{ margin-bottom: 1rem; }
-  .tp-section:last-child{ margin-bottom: 0; }
+        .tp-page #tbl_resumo thead th{
+            background-color:var(--tp-bg-accent-2);
+            border-color:var(--tp-border-2);
+        }
+        .tp-page #tbl_hist thead th,
+        .tp-page #tbl_hist thead.table-light th{
+            background-color:var(--tp-bg-accent-2) !important;
+            border-color:var(--tp-border-2) !important;
+        }
+        .tp-page #tbl_resumo tfoot th{ font-weight:600; }
 
-  /* ========================= BADGES ========================= */
-  .badge-consumo{
-    background-color:#ffc107;
-    color:#212529;
-    font-weight:800;
-    padding:.40rem .70rem;
-    font-size:.92rem;
-    border-radius:999px;
-    border:1px solid rgba(0,0,0,.06);
-    box-shadow:0 1px 2px rgba(0,0,0,.06);
-    white-space:nowrap;
-  }
-  .badge.text-bg-secondary{
-    background-color:#6c757d !important;
-    border:1px solid rgba(0,0,0,.05);
-  }
+        .tp-preview-wrap{
+            position:relative;
+            border:1px solid var(--tp-border);
+            border-radius:var(--tp-radius);
+            background:var(--tp-bg-1);
+            overflow:hidden;
+        }
+        .tp-preview-img{
+            display:block;
+            width:100%;
+            max-height:260px;
+            object-fit:contain;
+            border-radius:var(--tp-radius);
+            background:#fff;
+        }
+        .tp-page #resumo_img{
+            max-height:240px;
+            object-fit:contain;
+            background:#fff;
+        }
+        .tp-preview-empty{
+            width:100%;
+            min-height:220px;
+            display:grid;
+            place-items:center;
+            color:#6c757d;
+            background:var(--tp-bg-2);
+        }
 
-  /* ========================= LAYOUT / TABELAS ========================= */
-  .tp-page .resumo-grid{ row-gap:1rem; }
+        .tp-zoom-pill{
+            position:absolute;
+            top:10px;
+            right:10px;
+            display:inline-flex;
+            align-items:center;
+            gap:.35rem;
+            height:34px;
+            padding:0 .85rem;
+            border-radius:999px;
+            border:1px solid #cfe9f2;
+            background:#fff;
+            color:var(--tp-accent-2);
+            font-size:.875rem;
+            line-height:1;
+            box-shadow:0 1px 6px rgba(0,0,0,.06);
+            cursor:pointer;
+            z-index:5;
+            user-select:none;
+        }
+        .tp-zoom-pill i{ font-size:1rem; color:var(--tp-accent); }
+        .tp-zoom-pill:hover{
+            border-color:var(--tp-accent);
+            color:var(--tp-accent);
+            box-shadow:var(--tp-shadow-lg);
+        }
+        .tp-zoom-pill:focus{
+            outline:none;
+            box-shadow:0 0 0 3px rgba(0,148,181,.18);
+        }
+        #modal_img_prod_src{
+            width:100%;
+            height:auto;
+            object-fit:contain;
+            max-height:85vh;
+        }
 
-  .tp-page .table-compact>:not(caption)>*>*{
-    padding-top:.45rem;
-    padding-bottom:.45rem;
-  }
+        .select2-container--bootstrap-5 .select2-selection--single,
+        .select2-container--bootstrap-5 .select2-selection--multiple{
+            border:1px solid var(--bs-border-color,#dee2e6) !important;
+            border-radius:.375rem !important;
+            background-color:#fff !important;
+            min-height:calc(1.5em + .75rem + 2px);
+        }
 
-  .tp-page #dt_ini,
-  .tp-page #dt_fim{ min-width:150px; }
+        .s2-noteiros.select2-hidden-accessible + .select2 .select2-selection--multiple{
+            padding:.25rem .35rem;
+            min-height:auto !important;
+            display:flex;
+            align-items:flex-start;
+        }
+        .s2-noteiros.select2-hidden-accessible + .select2 .select2-selection__rendered{
+            display:block;
+            width:100%;
+            max-height:140px;
+            overflow-y:auto;
+            margin:0;
+            padding:0;
+        }
+        .s2-noteiros.select2-hidden-accessible + .select2 .select2-selection__choice{
+            display:none !important;
+        }
+        .s2-noteiros-dd .select2-results__options{
+            max-height:280px !important;
+            overflow-y:auto !important;
+        }
 
-  /* (opcional) dá um “clean” no filtro dentro do card master */
-  .tp-filtro .form-label{
-    font-size: .85rem;
-  }
+        .noteiro-tags{
+            display:flex;
+            flex-wrap:wrap;
+            gap:.35rem;
+        }
+        .noteiro-tags .noteiro-tag{
+            display:inline-flex;
+            align-items:center;
+            gap:.35rem;
+            padding:.25rem .5rem;
+            border:1px solid #cfe9f2;
+            border-radius:999px;
+            background:var(--tp-bg-accent);
+            font-size:.85rem;
+            line-height:1;
+        }
+        .noteiro-tags .noteiro-tag .id{
+            font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;
+        }
+        .noteiro-tags .noteiro-tag .rm{
+            border:0;
+            background:transparent;
+            line-height:1;
+            cursor:pointer;
+            color:var(--tp-accent-2);
+            padding:0 .15rem;
+        }
+        .noteiro-tags .noteiro-tag .rm:hover{ color:#b02a37; }
 
-  /* ========================= AUTOCOMPLETE CHIPS ========================= */
-  .tp-page .autocomplete-wrapper{
-    position:relative;
-    padding-bottom:1.1rem;
-  }
-  .tp-page #produto_chip,
-  .tp-page #noteiro_chip{
-    position:absolute;
-    left:0;
-    margin:0;
-    line-height:1;
-    white-space:nowrap;
-    overflow:hidden;
-    text-overflow:ellipsis;
-    max-width:100%;
-    pointer-events:none;
-    color:var(--bs-secondary-color);
-  }
+        .noteiro-card{
+            display:flex;
+            align-items:center;
+            gap:.75rem;
+            padding:.55rem .75rem;
+            border-radius:.75rem;
+            border:1px solid #e3f3fb;
+            background:#fff;
+            box-shadow:var(--tp-shadow-sm);
+            transition:border-color .15s ease, box-shadow .15s ease, background-color .15s ease;
+            cursor:pointer;
+        }
+        .noteiro-card:hover{
+            border-color:var(--tp-accent);
+            box-shadow:0 2px 6px rgba(0,148,181,.18);
+            background-color:#f8fdff;
+        }
+        .noteiro-card .form-check{ margin:0; }
+        .noteiro-card .form-check-input{
+            width:1.05rem;
+            height:1.05rem;
+            pointer-events:none;
+        }
+        .noteiro-main{
+            display:flex;
+            flex-direction:column;
+            min-width:0;
+        }
+        .noteiro-id{
+            font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;
+            font-size:.95rem;
+            letter-spacing:.02em;
+            color:var(--tp-accent-2);
+            white-space:nowrap;
+            overflow:hidden;
+            text-overflow:ellipsis;
+        }
+        .noteiro-status{
+            font-size:.72rem;
+            white-space:nowrap;
+        }
+        .select2-results__option[aria-selected="true"] .noteiro-card{
+            border-color:rgba(0,148,181,.55);
+            background:rgba(0,148,181,.05);
+        }
+        /* ========== NOVOS ESTILOS VERSÃO 1 MODERNA ========== */
+        .resumo-estoque-card {
+            background: #fff;
+            border-radius: 12px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+            overflow: hidden;
+        }
 
-  /* ========================= TABLE HEADERS ========================= */
-  .tp-page #tbl_resumo thead th{
-    background-color:var(--tp-bg-accent-2);
-    border-color:var(--tp-border-2);
-  }
-  .tp-page #tbl_hist thead th,
-  .tp-page #tbl_hist thead.table-light th{
-    background-color:var(--tp-bg-accent-2) !important;
-    border-color:var(--tp-border-2) !important;
-  }
-  .tp-page #tbl_resumo tfoot th{ font-weight:600; }
+        .resumo-header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 1rem 1.5rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
 
-  /* ========================= PREVIEW / ZOOM ========================= */
-  .tp-preview-wrap{
-    position:relative;
-    border:1px solid var(--tp-border);
-    border-radius:var(--tp-radius);
-    background:var(--tp-bg-1);
-    overflow:hidden;
-  }
-  .tp-preview-img{
-    display:block;
-    width:100%;
-    max-height:260px;
-    object-fit:contain;
-    border-radius:var(--tp-radius);
-    background:#fff;
-  }
-  .tp-page #resumo_img{
-    max-height:240px;
-    object-fit:contain;
-    background:#fff;
-  }
-  .tp-preview-empty{
-    width:100%;
-    min-height:220px;
-    display:grid;
-    place-items:center;
-    color:#6c757d;
-    background:var(--tp-bg-2);
-  }
+        .resumo-table {
+            margin: 0;
+        }
 
-  .tp-zoom-pill{
-    position:absolute;
-    top:10px;
-    right:10px;
-    display:inline-flex;
-    align-items:center;
-    gap:.35rem;
-    height:34px;
-    padding:0 .85rem;
-    border-radius:999px;
-    border:1px solid #cfe9f2;
-    background:#fff;
-    color:var(--tp-accent-2);
-    font-size:.875rem;
-    line-height:1;
-    box-shadow:0 1px 6px rgba(0,0,0,.06);
-    cursor:pointer;
-    z-index:5;
-    user-select:none;
-  }
-  .tp-zoom-pill i{ font-size:1rem; color:var(--tp-accent); }
-  .tp-zoom-pill:hover{
-    border-color:var(--tp-accent);
-    color:var(--tp-accent);
-    box-shadow:var(--tp-shadow-lg);
-  }
-  .tp-zoom-pill:focus{
-    outline:none;
-    box-shadow:0 0 0 3px rgba(0,148,181,.18);
-  }
-  #modal_img_prod_src{
-    width:100%;
-    height:auto;
-    object-fit:contain;
-    max-height:85vh;
-  }
+        .resumo-table thead th {
+            background: #f8f9fa;
+            font-weight: 600;
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            color: #6c757d;
+            padding: 0.75rem 0.5rem;
+            border-bottom: 2px solid #dee2e6;
+            text-align: center;
+            vertical-align: middle;
+        }
 
-  /* ========================= SELECT2 base ========================= */
-  .select2-container--bootstrap-5 .select2-selection--single,
-  .select2-container--bootstrap-5 .select2-selection--multiple{
-    border:1px solid var(--bs-border-color,#dee2e6) !important;
-    border-radius:.375rem !important;
-    background-color:#fff !important;
-    min-height:calc(1.5em + .75rem + 2px);
-  }
+        .resumo-table tbody td {
+            padding: 0.875rem 0.5rem;
+            vertical-align: middle;
+            border-bottom: 1px solid #f1f3f5;
+        }
 
-  /* ========================= ID ÚNICO multiple scroll ========================= */
-  .s2-noteiros.select2-hidden-accessible + .select2 .select2-selection--multiple{
-    padding:.25rem .35rem;
-    min-height:auto !important;
-    display:flex;
-    align-items:flex-start;
-  }
-  .s2-noteiros.select2-hidden-accessible + .select2 .select2-selection__rendered{
-    display:block;
-    width:100%;
-    max-height:140px;
-    overflow-y:auto;
-    margin:0;
-    padding:0;
-  }
-  .s2-noteiros.select2-hidden-accessible + .select2 .select2-selection__choice{
-    display:none !important;
-  }
-  .s2-noteiros-dd .select2-results__options{
-    max-height:280px !important;
-    overflow-y:auto !important;
-  }
+        .resumo-table tbody tr:hover {
+            background: #f8f9fa;
+        }
 
-  /* ========================= TAGS custom ========================= */
-  .noteiro-tags{
-    display:flex;
-    flex-wrap:wrap;
-    gap:.35rem;
-  }
-  .noteiro-tags .noteiro-tag{
-    display:inline-flex;
-    align-items:center;
-    gap:.35rem;
-    padding:.25rem .5rem;
-    border:1px solid #cfe9f2;
-    border-radius:999px;
-    background:var(--tp-bg-accent);
-    font-size:.85rem;
-    line-height:1;
-  }
-  .noteiro-tags .noteiro-tag .id{
-    font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;
-  }
-  .noteiro-tags .noteiro-tag .rm{
-    border:0;
-    background:transparent;
-    line-height:1;
-    cursor:pointer;
-    color:var(--tp-accent-2);
-    padding:0 .15rem;
-  }
-  .noteiro-tags .noteiro-tag .rm:hover{ color:#b02a37; }
+        .badge-movimentacao {
+            display: inline-block;
+            min-width: 45px;
+            padding: 0.35rem 0.6rem;
+            border-radius: 6px;
+            font-weight: 600;
+            font-size: 0.875rem;
+        }
 
-  /* ========================= Cards dropdown (template JS) ========================= */
-  .noteiro-card{
-    display:flex;
-    align-items:center;
-    gap:.75rem;
-    padding:.55rem .75rem;
-    border-radius:.75rem;
-    border:1px solid #e3f3fb;
-    background:#fff;
-    box-shadow:var(--tp-shadow-sm);
-    transition:border-color .15s ease, box-shadow .15s ease, background-color .15s ease;
-    cursor:pointer;
-  }
-  .noteiro-card:hover{
-    border-color:var(--tp-accent);
-    box-shadow:0 2px 6px rgba(0,148,181,.18);
-    background-color:#f8fdff;
-  }
-  .noteiro-card .form-check{ margin:0; }
-  .noteiro-card .form-check-input{
-    width:1.05rem;
-    height:1.05rem;
-    pointer-events:none;
-  }
-  .noteiro-main{
-    display:flex;
-    flex-direction:column;
-    min-width:0;
-  }
-  .noteiro-id{
-    font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;
-    font-size:.95rem;
-    letter-spacing:.02em;
-    color:var(--tp-accent-2);
-    white-space:nowrap;
-    overflow:hidden;
-    text-overflow:ellipsis;
-  }
-  .noteiro-status{
-    font-size:.72rem;
-    white-space:nowrap;
-  }
-  .select2-results__option[aria-selected="true"] .noteiro-card{
-    border-color:rgba(0,148,181,.55);
-    background:rgba(0,148,181,.05);
-  }
-</style>
+        .badge-entrada { background: #d4edda; color: #155724; }
+        .badge-saida { background: #f8d7da; color: #721c24; }
+        .badge-disponivel { background: #cfe2ff; color: #084298; font-size: 1rem; }
+        .badge-zero { background: #e9ecef; color: #6c757d; }
+
+        .btn-efetivar {
+            padding: 0.4rem 1.2rem;
+            font-size: 0.875rem;
+            border-radius: 8px;
+            font-weight: 600;
+        }
+
+        .totais-row {
+            background: #f8f9fa;
+            font-weight: 700;
+            font-size: 0.95rem;
+            border-top: 3px solid #dee2e6 !important;
+        }
+
+        .totais-row td {
+            padding: 1rem 0.5rem !important;
+        }
+
+        .info-footer {
+            background: #e7f3ff;
+            border-top: 3px solid #0d6efd;
+            padding: 1rem 1.5rem;
+            font-size: 0.875rem;
+            color: #084298;
+        }
+
+        .endereco-cell {
+            font-size: 0.875rem;
+            color: #495057;
+            max-width: 250px;
+        }
+
+        .endereco-title {
+            font-weight: 600;
+            color: #212529;
+            margin-bottom: 0.25rem;
+        }
+
+        .endereco-details {
+            font-size: 0.8rem;
+            color: #6c757d;
+        }
+    </style>
 
 </div>

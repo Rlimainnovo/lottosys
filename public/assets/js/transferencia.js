@@ -1,11 +1,13 @@
 // public/assets/js/transferencia.js — UNIFICADO (ajustado p/ layout ESTOQUE)
 // ✅ Mantém todas as funcionalidades
 // ✅ Auto-detecta NOVO vs LEGADO (tabs/targets)
-// ✅ Rotas: sc.transferencias.* -> estoque.transferencias.* (via SC_ROUTES)
-// ✅ AJUSTE: obs/motivo agora usa #obs_transfer (se existir) e cai no motivo do select como fallback
-// ✅ AJUSTE: validação mínima (>=3) para evitar 422 no backend quando obs vier vazio/curto
-// ✅ AJUSTE: limpa #obs_transfer no limpar modal e após transferir
-// ✅ AJUSTE (controller): historicoProduto atualmente retorna 410 (removido) → JS não quebra e desliga histórico automaticamente
+// ✅ Rotas: SC_ROUTES.transferencias.* (com fallbacks pros nomes antigos)
+// ✅ Depósitos consumo (4/7): ORIGEM pode; DESTINO bloqueia com exceção (Dep 4 / Galp 14)
+// ✅ Lê exceção do Blade: data-dep-destino-excecao / data-galp-destino-excecao
+// ✅ Usa data-depositos-consumo do blade se existir (fallback [4,7])
+// ✅ Integra badge #badge_destino_consumo e alerta #alert_destino_dep4_galp (se existirem)
+// ✅ Desabilita botão Transferir quando destino inválido
+// ✅ Evita quebrar quando histórico foi removido (410 ou retorno não-json)
 
 ;(function ($, window, document) {
   "use strict";
@@ -23,41 +25,63 @@
   }
 
   // ============================
+  //  ALERTS (Swal > alert)
+  // ============================
+  function toast(type, title, text) {
+    if (window.Swal) {
+      Swal.fire({
+        icon: type || 'info',
+        title: title || '',
+        text: text || '',
+        timer: 2600,
+        showConfirmButton: false
+      });
+      return;
+    }
+    alert([title, text].filter(Boolean).join(' - ') || text || title || 'Ok');
+  }
+  function msgError(text) { toast('error', 'Atenção', text); }
+  function msgOk(text)    { toast('success', 'Ok', text); }
+  function msgInfo(text)  { toast('info', 'Info', text); }
+
+  // ============================
   //  ROTAS
   // ============================
   const ROOT = (window.SC_ROUTES || {});
-  const RP   = (ROOT.transfer || {});
+  const RP =
+    (ROOT.transferencias) ||
+    (ROOT.transfer) ||
+    (ROOT.estoque && ROOT.estoque.transferencias) ||
+    {};
+
   const CSRF = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
 
-  // ✅ compat: tenta achar as rotas em qualquer “nome” que você já usou
   const R = {
-    index: RP.index || ROOT.transfIndex || null,
-    store: RP.store || ROOT.transfStore || null,
-    depositos: RP.depositos || ROOT.transfDepositos || null,
-    buscarProdutos: RP.buscarProdutos || ROOT.transfBuscarProd || null,
-    resumoProduto: RP.resumoProduto || ROOT.transfResumo || null,
+    index:          RP.index          || ROOT.transfIndex       || null,
+    store:          RP.store          || ROOT.transfStore       || null,
+    depositos:      RP.depositos      || ROOT.transfDepositos   || null,
+    buscarProdutos: RP.buscarProdutos || ROOT.transfBuscarProd   || null,
+    resumoProduto:  RP.resumoProduto  || ROOT.transfResumo      || null,
     historicoProduto: RP.historicoProduto || ROOT.transfHistorico || null,
 
-    // templates
     galpoesPorDepositoTpl:
       RP.galpoesPorDepositoTpl ||
-      ROOT.transfGalpoesDep ||           // legado
-      ROOT.transfGalpoes ||              // novo (wrapper)
+      ROOT.transfGalpoesDep ||
+      ROOT.transfGalpoes ||
       ROOT.transfGalpoesPorDepositoTpl || null,
 
     locaisPorGalpaoTpl:
       RP.locaisPorGalpaoTpl ||
-      ROOT.transfLocaisGalp ||           // legado
-      ROOT.transfLocais ||               // novo (wrapper)
+      ROOT.transfLocaisGalp ||
+      ROOT.transfLocais ||
       ROOT.transfLocaisPorGalpaoTpl || null,
 
     enderecosPorDepositoTpl:
       RP.enderecosPorDepositoTpl ||
-      ROOT.transfEnderecosDep ||         // legado
-      ROOT.transfEnderecos ||            // novo (wrapper)
+      ROOT.transfEnderecosDep ||
+      ROOT.transfEnderecos ||
       ROOT.transfEnderecosPorDepositoTpl || null,
 
-    // noteiros (select2)
     noteirosSelect2:
       RP.noteirosSelect2 ||
       (ROOT.transfer && ROOT.transfer.noteirosSelect2) ||
@@ -72,15 +96,34 @@
   // ============================
   //  REGRAS / CONSTANTES
   // ============================
-  const DEPOSITOS_CONSUMO = [4, 7];
-  const DEP_EXCECAO = 4;
-  const GALP_EXCECAO = 9;
+  // Regra do RESUMO/TOTAIS (hint): Dep 4 é consumo, mas Dep4/Galp9 (Montagem) entra nos totais
+  const DEP_TOTAIS_EXCECAO  = 4;
+  const GALP_TOTAIS_EXCECAO = 9;
 
-  function entraNosTotais(depositoId, galpaoId) {
-    const dep = parseInt(depositoId || 0, 10);
+  function getDepositosConsumoFromDOM() {
+    try {
+      const v = $('.tp-page').first().data('depositos-consumo');
+      if (Array.isArray(v) && v.length) return v.map(n => parseInt(n, 10)).filter(Boolean);
+      if (typeof v === 'string' && v.trim()) {
+        const arr = JSON.parse(v);
+        if (Array.isArray(arr)) return arr.map(n => parseInt(n, 10)).filter(Boolean);
+      }
+    } catch {}
+    return [4, 7];
+  }
+
+  function getDestinoExcecaoFromDOM($page) {
+    // Blade novo injeta: data-dep-destino-excecao / data-galp-destino-excecao
+    const dep = parseInt(($page.data('dep-destino-excecao') ?? 4), 10) || 4;
+    const galp = parseInt(($page.data('galp-destino-excecao') ?? 14), 10) || 14;
+    return { dep, galp };
+  }
+
+  function entraNosTotais(depositoId, galpaoId, depositosConsumo) {
+    const dep  = parseInt(depositoId || 0, 10);
     const galp = parseInt(galpaoId || 0, 10);
-    if (!DEPOSITOS_CONSUMO.includes(dep)) return true;
-    return (dep === DEP_EXCECAO && galp === GALP_EXCECAO);
+    if (!depositosConsumo.includes(dep)) return true;
+    return (dep === DEP_TOTAIS_EXCECAO && galp === GALP_TOTAIS_EXCECAO);
   }
 
   // ============================
@@ -95,6 +138,7 @@
     if (s.startsWith('/')) return location.origin + s;
     return location.origin + '/' + s.replace(/^\/+/, '');
   }
+
   function replaceId(templateOrUrl, id) {
     const s = String(templateOrUrl || '');
     return resolveUrl(
@@ -103,16 +147,24 @@
         .replace(/{id}/gi, String(id))
     );
   }
-  function cacheBuster(url) {
-    try { url.searchParams.set('_', Date.now()); } catch {}
-    return url;
+
+  function cacheBuster(urlObjOrStr) {
+    try {
+      const u = (urlObjOrStr instanceof URL) ? urlObjOrStr : new URL(String(urlObjOrStr));
+      u.searchParams.set('_', String(Date.now()));
+      return u;
+    } catch {
+      return urlObjOrStr;
+    }
   }
+
   function todayStr() {
     const d = new Date();
     const m = String(d.getMonth() + 1).padStart(2, '0');
     const day = String(d.getDate()).padStart(2, '0');
     return `${d.getFullYear()}-${m}-${day}`;
   }
+
   function imageUrlFrom(p) {
     if (!p) return null;
     if (p.image_url) return resolveUrl(p.image_url);
@@ -129,7 +181,8 @@
     p.abort = () => ctrl.abort();
     return p;
   }
-  function postJson(url, payload) {
+
+  async function postJson(url, payload) {
     const ctrl = new AbortController();
     const p = fetch(url, {
       method: 'POST',
@@ -139,7 +192,10 @@
     }).then(async r => {
       const ct = r.headers.get('content-type') || '';
       const data = ct.includes('application/json') ? await r.json() : { ok: r.ok };
-      if (!r.ok) throw new Error(data.message || `Erro HTTP ${r.status}`);
+      if (!r.ok) {
+        const msg = (data && (data.message || data.error)) ? (data.message || data.error) : `Erro HTTP ${r.status}`;
+        throw new Error(msg);
+      }
       return data;
     });
     p.abort = () => ctrl.abort();
@@ -195,7 +251,6 @@
 
     if (carregado && !force) return;
 
-    // se já existe conteúdo (inputs do módulo), não precisa recarregar
     if (document.querySelector('#busca_produto')) {
       carregado = true;
       BOUND = false;
@@ -220,6 +275,36 @@
   }
 
   // ============================
+  //  DESTINO: regras (consumo + exceção)
+  // ============================
+  function destinoPermitido(depId, galpId, depositosConsumo, DESTINO_EXCECOES) {
+    const dep  = parseInt(depId || 0, 10);
+    const galp = parseInt(galpId || 0, 10);
+
+    if (!depositosConsumo.includes(dep)) return true;
+
+    const allowed = DESTINO_EXCECOES[dep];
+    if (Array.isArray(allowed) && allowed.length) {
+      // se galp ainda não selecionado, deixamos seguir na UI, mas bloquearemos o "Transferir"
+      if (!galp) return true;
+      return allowed.includes(galp);
+    }
+    return false;
+  }
+
+  function motivoBloqueioDestino(depId, galpId, depositosConsumo, destinoExc) {
+    const dep  = parseInt(depId || 0, 10);
+    const galp = parseInt(galpId || 0, 10);
+
+    if (!depositosConsumo.includes(dep)) return '';
+
+    if (dep === destinoExc.dep) {
+      return `Depósito ${destinoExc.dep} é de consumo. Como DESTINO, somente Galpão ${destinoExc.galp} (Manutenção) é permitido.`;
+    }
+    return 'Destino é um depósito de consumo. Para baixar/consumir, use Chamado ou Pedido de Saída.';
+  }
+
+  // ============================
   //  BIND
   // ============================
   function bindInsideUnified() {
@@ -229,7 +314,15 @@
 
     ensureNoteiroScrollCss();
 
-    // ---- filtro ----
+    const $page = $('.tp-page');
+    const DEPOSITOS_CONSUMO = getDepositosConsumoFromDOM();
+
+    const destinoExc = getDestinoExcecaoFromDOM($page);
+
+    // ✅ Exceções de DESTINO permitidas dentro de depósitos de consumo (vem do Blade)
+    const DESTINO_EXCECOES = {};
+    DESTINO_EXCECOES[destinoExc.dep] = [destinoExc.galp];
+
     const $busca = $('#busca_produto');
     const $produtoId = $('#produto_id');
     const $dtIni = $('#dt_ini');
@@ -237,25 +330,21 @@
     const $btnBuscar = $('#btn_buscar');
     const $btnLimparFiltros = $('#btn_limpar_filtros');
 
-    // ---- filtro id único ----
     const $noteiroFiltroInput = $('#filtro_noteiro');
     const $noteiroFiltroId = $('#filtro_noteiro_id');
     const $noteiroChip = $('#noteiro_chip');
 
-    // ---- cards ----
     const $cardResumo = $('#card_resumo');
     const $cardHistorico = $('#card_historico');
     const $tblResumoBody = $('#tbl_resumo tbody');
     const $tblHistBody = $('#tbl_hist tbody');
 
-    // ---- pager histórico ----
     const $histPager = $('#hist_pager');
     const $histPrev  = $('#hist_prev');
     const $histNext  = $('#hist_next');
     const $histInfo  = $('#hist_info');
     const $histPerPg = $('#hist_per_page');
 
-    // ✅ histórico é opcional (controller atualmente retorna 410)
     let HIST_ENABLED = !!(R.historicoProduto && $cardHistorico.length && $tblHistBody.length);
 
     function disableHistoricoUI(msg) {
@@ -264,7 +353,7 @@
         $tblHistBody.html(`<tr><td colspan="9" class="text-center text-muted">${msg || 'Histórico desativado nesta tela.'}</td></tr>`);
       }
       if ($histPager.length) $histPager.hide();
-      if ($cardHistorico.length) $cardHistorico.addClass('d-none'); // você disse que vai remover
+      if ($cardHistorico.length) $cardHistorico.addClass('d-none');
     }
 
     let HIST = {
@@ -275,7 +364,6 @@
       noteiroMode: false
     };
 
-    // ---- preview ----
     const $resumoImg   = $('#resumo_img');
     const $resumoEmpty = $('#resumo_img_empty');
     const $zoomBtn     = $('#btn_zoom_preview');
@@ -283,7 +371,6 @@
     const $imgModalSrc = $('#modal_img_prod_src');
     let produtoImgUrl  = '';
 
-    // ---- modal transferência ----
     const modalEl = document.getElementById('modal_transferencia');
     const getTransferModal = () =>
       modalEl ? (bootstrap.Modal.getInstance(modalEl) || new bootstrap.Modal(modalEl)) : null;
@@ -291,29 +378,30 @@
     const $depOrigem   = $('#dep_origem');
     const $galpOrigem  = $('#galpao_origem');
     const $endOrigem   = $('#end_origem');
+
     const $depDestino  = $('#dep_destino');
     const $galpDestino = $('#galpao_destino');
     const $endDestino  = $('#end_destino');
+
     const $dtMov       = $('#data_movimento');
     const $qtd         = $('#qtd');
     const $btnTransf   = $('#btn_transferir');
     const $btnLimparModal = $('#btn_limpar');
 
-    // ✅ novo: obs/textarea (se existir)
-    const $obsTransfer = $('#obs_transfer'); // opcional
+    const $badgeDestinoConsumo = $('#badge_destino_consumo');
+    const $alertDestinoDep4Galp = $('#alert_destino_dep4_galp');
 
-    // noteiros (modal select2)
-    const $page = $('.tp-page');
-    const urlNoteirosAmplo = ($page.data('url-noteiros') || R.noteirosSelect2 || '').toString();
+    const $obsTransfer = $('#obs_transfer');
+
+    const urlNoteirosAmplo   = ($page.data('url-noteiros') || R.noteirosSelect2 || '').toString();
     const urlNoteirosEndereco = ($page.data('url-noteiros-endereco') || R.noteirosPorEndereco || '').toString();
     const $noteiroModal = $('#noteiro_id_modal');
     const $noteiroCount = $('#noteiro_count');
     const $noteiroTags  = $('#noteiro_tags');
 
-    // flag do produto
     let PROD_HAS_UNICO = false;
 
-    // limpar binds antes
+    // limpa binds anteriores
     $busca.off('.tp');
     $btnBuscar.off('.tp');
     $btnLimparFiltros.off('.tp');
@@ -337,28 +425,102 @@
     $histNext.off('.tp');
     $histPerPg.off('.tp');
 
+    // ============================
+    //  DESTINO: validação + UI
+    // ============================
+    function isDestinoBloqueado(depId, galpId) {
+      return !destinoPermitido(depId, galpId, DEPOSITOS_CONSUMO, DESTINO_EXCECOES);
+    }
+
+    function shouldDisableTransferByDestino() {
+      const dep  = parseInt($depDestino.val() || 0, 10);
+      const galp = parseInt($galpDestino.val() || 0, 10);
+
+      // nada selecionado ainda -> não trava (deixa usuário preencher)
+      if (!dep) return false;
+
+      // dep 7 -> travado sempre
+      if (dep === 7) return true;
+
+      // depósitos consumo (inclui dep4): se dep4, exige galp exc; se outros consumo, bloqueia geral
+      if (DEPOSITOS_CONSUMO.includes(dep)) {
+        if (dep === destinoExc.dep) {
+          // se escolheu dep4 mas não escolheu galp ainda -> trava o transferir para forçar seleção
+          if (!galp) return true;
+          return isDestinoBloqueado(dep, galp);
+        }
+        return true;
+      }
+
+      // depósito normal: ok
+      return false;
+    }
+
+    function applyDestinoConsumoUI() {
+      if (!$depDestino.length) return;
+
+      const dep  = parseInt($depDestino.val() || 0, 10);
+      const galp = parseInt($galpDestino.val() || 0, 10);
+      const isConsumo = dep && DEPOSITOS_CONSUMO.includes(dep);
+
+      // badge
+      if ($badgeDestinoConsumo.length) {
+        if (!isConsumo) {
+          $badgeDestinoConsumo.addClass('d-none');
+        } else {
+          $badgeDestinoConsumo.removeClass('d-none');
+          if (dep === destinoExc.dep) {
+            $badgeDestinoConsumo.text(`Depósito ${destinoExc.dep} (consumo): como DESTINO, apenas Galpão ${destinoExc.galp} (Manutenção).`);
+          } else {
+            $badgeDestinoConsumo.text('Destino é depósito de consumo (bloqueado). Use Chamado/Pedido de Saída.');
+          }
+        }
+      }
+
+      // alerta inline (dep4/galp14)
+      if ($alertDestinoDep4Galp.length) {
+        const show =
+          dep === destinoExc.dep &&
+          (
+            !galp || // ainda não escolheu galpão
+            (galp && isDestinoBloqueado(dep, galp)) // tentou algo inválido
+          );
+        $alertDestinoDep4Galp.toggleClass('d-none', !show);
+      }
+
+      // dep 7: limpa combos
+      if (dep === 7) {
+        $galpDestino.html('<option value="">Destino bloqueado (consumo)</option>').val('');
+        $endDestino.html('<option value="">Destino bloqueado (consumo)</option>').val('');
+      }
+
+      // desabilita/abilita botão transferir conforme destino
+      if ($btnTransf.length) {
+        $btnTransf.prop('disabled', shouldDisableTransferByDestino());
+      }
+    }
+
+    // ============================
     // data modal
+    // ============================
     if ($dtMov.length) {
       const today = todayStr();
       $dtMov.attr('max', today);
       if (!$dtMov.val()) $dtMov.val(today);
       $dtMov.off('.tp').on('change.tp', function () {
         if (this.value && this.value > todayStr()) {
-          alert('A data de transferência não pode ser futura.');
+          msgError('A data de transferência não pode ser futura.');
           this.value = todayStr();
         }
       });
     }
 
-    // aborts
     let resumoReqCtrl = null;
     let histReqCtrl = null;
 
-    // estado última busca por noteiro
     let lastSearchNoteiroId = '';
     let lastSearchNoteiroHasStock = false;
 
-    // lock modal noteiro
     let lockedNoteiroId = null;
 
     // ============================
@@ -371,24 +533,25 @@
     }
     function setQtdFromNoteirosCount(n) {
       const nn = Math.max(0, parseInt(n || 0, 10) || 0);
-      $qtd.val(nn.toFixed(3));
+      $qtd.val(Number(nn).toFixed(3));
     }
     function applyQtdMode() {
+      if (!$qtd.length) return;
+
+      const vals = ($noteiroModal.val() || []);
+      const n = Array.isArray(vals) ? vals.length : (vals ? 1 : 0);
+
       if (PROD_HAS_UNICO) {
         setQtdReadonly(true);
-        const vals = ($noteiroModal.val() || []);
-        const n = Array.isArray(vals) ? vals.length : (vals ? 1 : 0);
+        setQtdFromNoteirosCount(n);
+        return;
+      }
+
+      if (n > 0) {
+        setQtdReadonly(true);
         setQtdFromNoteirosCount(n);
       } else {
-        const vals = ($noteiroModal.val() || []);
-        const n = Array.isArray(vals) ? vals.length : (vals ? 1 : 0);
-        if (n > 0) {
-          setQtdFromNoteirosCount(n);
-          setQtdReadonly(true);
-        } else {
-          if (!$qtd.val()) $qtd.val('');
-          setQtdReadonly(false);
-        }
+        setQtdReadonly(false);
       }
     }
 
@@ -414,7 +577,7 @@
     function abrirZoom() {
       if (!produtoImgUrl) return;
       $imgModalSrc.attr('src', produtoImgUrl);
-      bootstrap.Modal.getOrCreateInstance($imgModal[0]).show();
+      if ($imgModal.length) bootstrap.Modal.getOrCreateInstance($imgModal[0]).show();
     }
     if ($zoomBtn.length) $zoomBtn.off('.tp').on('click.tp', abrirZoom);
     if ($resumoImg.length) $resumoImg.off('.tp').on('click.tp', abrirZoom).css('cursor', 'zoom-in');
@@ -581,10 +744,7 @@
       $noteiroFiltroId.val('');
       if ($noteiroChip.length) $noteiroChip.text('');
 
-      if (!urlNoteirosAmplo || q.length < 1) {
-        hidePopupNoteiro();
-        return;
-      }
+      if (!urlNoteirosAmplo || q.length < 1) { hidePopupNoteiro(); return; }
 
       timerNoteiro = setTimeout(async () => {
         try {
@@ -608,9 +768,7 @@
     });
 
     $(document).on('click.tp_noteiro_popup', (e) => {
-      if ($popupNoteiro && !$popupNoteiro[0].contains(e.target) && e.target !== $noteiroFiltroInput[0]) {
-        hidePopupNoteiro();
-      }
+      if ($popupNoteiro && !$popupNoteiro[0].contains(e.target) && e.target !== $noteiroFiltroInput[0]) hidePopupNoteiro();
     });
 
     // ============================
@@ -633,7 +791,6 @@
       const arr = Array.isArray(vals) ? vals : (vals ? [vals] : []);
       return new Set(arr.map(v => String(v)));
     }
-    function isSelectedId($el, id) { return selectedSet($el).has(String(id)); }
 
     function syncResultCheckboxes($el) {
       if (!$el || !$el.length) return;
@@ -657,7 +814,7 @@
       const statusText = rawStatus || 'sem_status';
       const ok = (rawStatus === 'em_estoque' || rawStatus === 'disponivel');
 
-      const checked = isSelectedId($noteiroModal, id);
+      const checked = selectedSet($noteiroModal).has(String(id));
 
       return $(`
         <div class="noteiro-card" data-id="${id}">
@@ -678,8 +835,7 @@
       if (!$noteiroTags.length) return;
 
       if (lockedNoteiroId) {
-        $noteiroTags
-          .removeClass('d-none')
+        $noteiroTags.removeClass('d-none')
           .html(`<span class="noteiro-tag noteiro-tag-locked"><span class="id">${lockedNoteiroId}</span></span>`);
         return;
       }
@@ -836,9 +992,7 @@
 
     function refreshNoteirosEndereco() {
       resetNoteirosModalOnly();
-      if ($noteiroModal.length && $noteiroModal.data('select2')) {
-        $noteiroModal.trigger('change');
-      }
+      if ($noteiroModal.length && $noteiroModal.data('select2')) $noteiroModal.trigger('change');
     }
 
     // ============================
@@ -860,7 +1014,7 @@
       $tblResumoBody.empty();
 
       if (!rows.length) {
-        $tblResumoBody.append('<tr><td colspan="11" class="text-center text-muted">Sem movimentações para este produto.</td></tr>');
+        $tblResumoBody.append('<tr><td colspan="8" class="text-center text-muted">Sem movimentações para este produto.</td></tr>');
         setFooterTotalsFromResumo({ ent_e: 0, ent_te: 0, sai_s: 0, sai_ts: 0, reservado: 0, disponivel: 0 });
         return;
       }
@@ -871,34 +1025,46 @@
         const depId  = parseInt(r.deposito_id || 0, 10);
         const galpId = parseInt(r.galpao_id || 0, 10);
 
-        const isConsumo = DEPOSITOS_CONSUMO.includes(depId) && !(depId === DEP_EXCECAO && galpId === GALP_EXCECAO);
         const disponivel = (+r.saldo_disponivel || 0);
 
+        const badgeE = (+r.ent_e || 0) > 0 ? 'badge-entrada' : 'badge-zero';
+        const badgeTE = (+r.ent_te || 0) > 0 ? 'badge-entrada' : 'badge-zero';
+        const badgeS = (+r.sai_s || 0) > 0 ? 'badge-saida' : 'badge-zero';
+        const badgeTS = (+r.sai_ts || 0) > 0 ? 'badge-saida' : 'badge-zero';
+        const badgeReservado = (+r.reservado || 0) > 0 ? 'badge-saida' : 'badge-zero';
+        const badgeDisponivel = disponivel > 0 ? 'badge-disponivel' : 'badge-zero';
+
+        const enderecoTitulo = `${r.deposito ?? ''} / ${r.galpao ?? ''}`;
+        let enderecoDetalhes = '';
+        if ((r.rua ?? '-') !== '-' || (r.local ?? '-') !== '-') {
+          const parts = [];
+          if ((r.rua ?? '-') !== '-') parts.push(`Rua: ${r.rua}`);
+          if ((r.local ?? '-') !== '-') parts.push(`Local: ${r.local}`);
+          enderecoDetalhes = parts.join(' / ');
+        }
+
         let acaoHtml = '';
-        if (isConsumo) {
-          const consumoLabel = (depId === 4) ? 'Consumo de Manutenção' : 'Consumo de Produção';
-          acaoHtml = `<span class="badge-consumo">${consumoLabel}</span>`;
-        } else if (disponivel > 0) {
+        if (disponivel > 0) {
           acaoHtml = `
             <button type="button"
               data-dep="${depId}" data-galpao="${galpId}" data-end="${r.endereco_id || ''}" data-avail="${disponivel}"
-              class="btn btn-sm btn-success sel-origem">Efetivar</button>`;
+              class="btn btn-success btn-sm btn-efetivar sel-origem">Efetivar</button>`;
         } else {
-          acaoHtml = `<span class="text-muted small">—</span>`;
+          acaoHtml = `<span class="text-muted">—</span>`;
         }
 
         const tr = document.createElement('tr');
         tr.innerHTML = `
-          <td>${r.deposito ?? ''}</td>
-          <td>${r.galpao ?? ''}</td>
-          <td>${r.rua ?? '-'}</td>
-          <td>${r.local ?? '-'}</td>
-          <td class="text-end">${nf3.format(+r.ent_e || 0)}</td>
-          <td class="text-end">${nf3.format(+r.ent_te || 0)}</td>
-          <td class="text-end">${nf3.format(+r.sai_s || 0)}</td>
-          <td class="text-end">${nf3.format(+r.sai_ts || 0)}</td>
-          <td class="text-end">${nf3.format(+r.reservado || 0)}</td>
-          <td class="text-end fw-semibold">${nf3.format(disponivel)}</td>
+          <td class="endereco-cell">
+            <div class="endereco-title">${enderecoTitulo}</div>
+            ${enderecoDetalhes ? `<div class="endereco-details">${enderecoDetalhes}</div>` : ''}
+          </td>
+          <td class="text-center"><span class="badge-movimentacao ${badgeE}">${nf3.format(+r.ent_e || 0)}</span></td>
+          <td class="text-center"><span class="badge-movimentacao ${badgeTE}">${nf3.format(+r.ent_te || 0)}</span></td>
+          <td class="text-center"><span class="badge-movimentacao ${badgeS}">${nf3.format(+r.sai_s || 0)}</span></td>
+          <td class="text-center"><span class="badge-movimentacao ${badgeTS}">${nf3.format(+r.sai_ts || 0)}</span></td>
+          <td class="text-center"><span class="badge-movimentacao ${badgeReservado}">${nf3.format(+r.reservado || 0)}</span></td>
+          <td class="text-center"><span class="badge-movimentacao ${badgeDisponivel}">${nf3.format(disponivel)}</span></td>
           <td class="text-center">${acaoHtml}</td>
         `;
         frg.appendChild(tr);
@@ -908,7 +1074,7 @@
     }
 
     // ============================
-    //  HISTÓRICO (OPCIONAL)
+    //  HISTÓRICO (opcional) — mantido igual ao seu
     // ============================
     function opMetaFrom(r) {
       const raw = (r.operacao ?? r.tipo ?? '').toString().trim();
@@ -994,7 +1160,8 @@
         histReqCtrl = getJson(hUrl.toString());
         const hj = await histReqCtrl;
 
-        // ✅ controller atual: retorna {ok:false, message:"..."} com HTTP 410 (mas aqui não temos status)
+        if (typeof hj === 'string') { disableHistoricoUI('Histórico removido desta tela.'); return; }
+
         if (hj && typeof hj === 'object' && hj.ok === false) {
           const msg = String(hj.message || '').toLowerCase();
           if (msg.includes('remov') || msg.includes('410') || msg.includes('histó') || msg.includes('historico')) {
@@ -1002,12 +1169,6 @@
             return;
           }
           throw new Error(hj.message || 'Erro ao carregar histórico.');
-        }
-
-        // Se vier string/html/texto, desliga (rota não é mais usada)
-        if (typeof hj === 'string') {
-          disableHistoricoUI('Histórico removido desta tela.');
-          return;
         }
 
         if (!hj?.ok) throw new Error(hj?.message || 'Erro ao carregar histórico.');
@@ -1079,30 +1240,61 @@
     //  CASCATA MODAL (dep->galp->local)
     // ============================
     async function carregarDepositos() {
+      if ($depOrigem.find('option').length > 1 && $depDestino.find('option').length > 1) {
+        applyDestinoConsumoUI();
+        return;
+      }
+
       if (!R.depositos) return;
       const url = resolveUrl(R.depositos) + '?_=' + Date.now();
       const deps = await $.get(url);
 
-      const opts = ['<option value="">Selecione...</option>']
+      const optsOrigem = ['<option value="">Selecione...</option>']
         .concat((deps || []).map(d => `<option value="${d.id}">${d.nome}</option>`))
         .join('');
 
-      $depOrigem.html(opts);
-      $depDestino.html(opts);
+      // ✅ DESTINO: Dep 7 bloqueado; Dep 4 permitido (mas só galp exc)
+      const optsDestino = ['<option value="">Selecione...</option>']
+        .concat((deps || []).map(d => {
+          const id = parseInt(d.id, 10);
+
+          if (id === 7) {
+            return `<option value="${d.id}" disabled>${d.nome} — (Consumo)</option>`;
+          }
+
+          if (id === destinoExc.dep) {
+            return `<option value="${d.id}">${d.nome} — (Somente Galpão ${destinoExc.galp})</option>`;
+          }
+
+          // outros consumo: pode aparecer, mas será bloqueado na UI/validação
+          return `<option value="${d.id}">${d.nome}</option>`;
+        }))
+        .join('');
+
+      $depOrigem.html(optsOrigem);
+      $depDestino.html(optsDestino);
 
       $galpOrigem.html('<option value="">Selecione o depósito...</option>');
       $galpDestino.html('<option value="">Selecione o depósito...</option>');
       $endOrigem.html('<option value="">Selecione o galpão...</option>');
       $endDestino.html('<option value="">(opcional) Se vazio, usaremos/criaremos o local "GERAL".</option>');
+
+      applyDestinoConsumoUI();
     }
 
-    async function carregarGalpoes(depId, $sel) {
+    async function carregarGalpoes(depId, $sel, opts = {}) {
       if (!depId || !R.galpoesPorDepositoTpl) {
         $sel.html('<option value="">Selecione o depósito...</option>');
         return;
       }
       const url = replaceId(R.galpoesPorDepositoTpl, depId);
-      const rows = await $.get(resolveUrl(url) + (url.includes('?') ? '&' : '?') + '_=' + Date.now());
+      let rows = await $.get(resolveUrl(url) + (url.includes('?') ? '&' : '?') + '_=' + Date.now());
+
+      // ✅ Se destino é Dep EXCEÇÃO, filtra para somente galpões permitidos (ex: 14)
+      if (opts.onlyAllowed && parseInt(depId, 10) === destinoExc.dep) {
+        const allowed = DESTINO_EXCECOES[destinoExc.dep] || [];
+        rows = (rows || []).filter(g => allowed.includes(parseInt(g.id, 10)));
+      }
 
       $sel.html(
         (rows && rows.length)
@@ -1113,7 +1305,9 @@
 
     async function carregarLocais(galpId, $sel, destino = false) {
       if (!galpId || !R.locaisPorGalpaoTpl) {
-        $sel.html(destino ? '<option value="">(opcional) Se vazio, usaremos/criaremos o local "GERAL".</option>' : '<option value="">Selecione o galpão...</option>');
+        $sel.html(destino
+          ? '<option value="">(opcional) Se vazio, usaremos/criaremos o local "GERAL".</option>'
+          : '<option value="">Selecione o galpão...</option>');
         return;
       }
       const url = replaceId(R.locaisPorGalpaoTpl, galpId);
@@ -1135,7 +1329,7 @@
 
     function evitarMesmoEndereco($changedSel) {
       if (isComboIgual()) {
-        alert('Destino não pode ser exatamente igual à origem (depósito, galpão e local).');
+        msgError('Destino não pode ser exatamente igual à origem (depósito, galpão e local).');
         $changedSel.val('');
       }
     }
@@ -1158,20 +1352,56 @@
       if (isComboIgual()) $endDestino.val('');
     });
 
+    // ✅ DESTINO: Dep 7 bloqueia; Dep 4 permitido (mas só Galp exceção)
     $depDestino.on('change.tp', async () => {
-      await carregarGalpoes($depDestino.val(), $galpDestino);
+      const dep = parseInt($depDestino.val() || 0, 10);
+
+      // dep 7: trava
+      if (dep === 7) {
+        applyDestinoConsumoUI();
+        msgError(motivoBloqueioDestino(dep, 0, DEPOSITOS_CONSUMO, destinoExc));
+        $depDestino.val('');
+        applyDestinoConsumoUI();
+        return;
+      }
+
+      // depósitos de consumo (exceto dep4): avisa mas deixa o usuário ver o porquê (e o botão ficará desabilitado)
+      if (dep && DEPOSITOS_CONSUMO.includes(dep) && dep !== destinoExc.dep) {
+        applyDestinoConsumoUI();
+        msgInfo(motivoBloqueioDestino(dep, 0, DEPOSITOS_CONSUMO, destinoExc));
+      }
+
+      const onlyAllowed = (dep === destinoExc.dep);
+      await carregarGalpoes(dep, $galpDestino, { onlyAllowed });
+
       $endDestino.html('<option value="">(opcional) Se vazio, usaremos/criaremos o local "GERAL".</option>');
+      evitarMesmoEndereco($galpDestino);
+      applyDestinoConsumoUI();
     });
 
     $galpDestino.on('change.tp', async () => {
+      const dep  = parseInt($depDestino.val() || 0, 10);
+      const galp = parseInt($galpDestino.val() || 0, 10);
+
+      // dep exceção: se tentar fora, zera e avisa (segurança extra)
+      if (dep === destinoExc.dep && galp && isDestinoBloqueado(dep, galp)) {
+        msgError(motivoBloqueioDestino(dep, galp, DEPOSITOS_CONSUMO, destinoExc));
+        $galpDestino.val('');
+        $endDestino.html('<option value="">(opcional) Se vazio, usaremos/criaremos o local "GERAL".</option>');
+        applyDestinoConsumoUI();
+        return;
+      }
+
       await carregarLocais($galpDestino.val(), $endDestino, true);
       evitarMesmoEndereco($galpDestino);
+      applyDestinoConsumoUI();
     });
 
     $endDestino.on('change.tp', function () {
       evitarMesmoEndereco($endDestino);
     });
 
+    // Efetivar (seleciona origem + abre modal)
     $tblResumoBody.on('click.tp', '.sel-origem', async function () {
       const depId  = $(this).data('dep');
       const galpId = $(this).data('galpao');
@@ -1203,6 +1433,8 @@
           applyQtdMode();
         }
       }
+
+      applyDestinoConsumoUI();
     });
 
     // ============================
@@ -1234,8 +1466,8 @@
         } catch {}
       }
 
-      if (!pid && !noteiroId) return alert('Selecione um produto OU informe um ID único válido.');
-      if (!R.resumoProduto) return alert('Rota resumoProduto não configurada.');
+      if (!pid && !noteiroId) return msgError('Selecione um produto OU informe um ID único válido.');
+      if (!R.resumoProduto) return msgError('Rota resumoProduto não configurada.');
 
       resumoReqCtrl?.abort?.();
       histReqCtrl?.abort?.();
@@ -1246,7 +1478,7 @@
       if ($dtIni.val()) url.searchParams.set('dt_ini', $dtIni.val());
       if ($dtFim.val()) url.searchParams.set('dt_fim', $dtFim.val());
 
-      $tblResumoBody.html('<tr><td colspan="11" class="text-center">Carregando…</td></tr>');
+      $tblResumoBody.html('<tr><td colspan="8" class="text-center">Carregando…</td></tr>');
       if (HIST_ENABLED) $tblHistBody.html('<tr><td colspan="9" class="text-center">Carregando…</td></tr>');
       lockBtn($btnBuscar);
 
@@ -1254,6 +1486,7 @@
         resumoReqCtrl = getJson(url.toString());
         const j = await resumoReqCtrl;
 
+        if (typeof j === 'string') throw new Error('Resposta inválida (rota resumo não retornou JSON).');
         if (!j?.ok) throw new Error(j?.message || 'Erro ao buscar resumo.');
 
         if (j.produto) {
@@ -1270,19 +1503,24 @@
         const rows = j.resumo_enderecos || [];
         renderResumo(rows);
 
+        if (j.produto) {
+          const produtoNome = j.produto.apelido || j.produto.nome || j.produto.sku || ('Produto #' + j.produto.id);
+          $('#resumo_produto_nome').text(produtoNome);
+        }
+        $('#resumo_total_enderecos').text(rows.length || 0);
         if (j.totais_resumo) setFooterTotalsFromResumo(j.totais_resumo);
         else setFooterTotalsFromResumo({ ent_e: 0, ent_te: 0, sai_s: 0, sai_ts: 0, reservado: 0, disponivel: 0 });
 
         $('#dep8_hint').toggleClass('d-none', !j.show_dep_hint);
 
         if (lastSearchNoteiroId) {
-          lastSearchNoteiroHasStock = rows.some(r => (+r.saldo_disponivel || 0) > 0 && entraNosTotais(r.deposito_id, r.galpao_id));
+          lastSearchNoteiroHasStock = rows.some(r => (+r.saldo_disponivel || 0) > 0);
         }
 
         await carregarDepositos();
         applyQtdMode();
+        applyDestinoConsumoUI();
 
-        // ✅ histórico: tenta, mas se estiver removido (410), desliga sem quebrar
         if (HIST_ENABLED) {
           HIST.page = 1;
           HIST.per_page = parseInt($histPerPg.val() || String(HIST.per_page || 50), 10) || 50;
@@ -1298,18 +1536,18 @@
         }
 
         $cardResumo.removeClass('d-none');
-        // histórico só aparece se estiver habilitado (mas você disse que vai remover)
         if (HIST_ENABLED) $cardHistorico.removeClass('d-none');
       } catch (err) {
         if (err?.name !== 'AbortError') {
           console.error(err);
-          $tblResumoBody.html('<tr><td colspan="11" class="text-center text-danger">Falha ao carregar resumo.</td></tr>');
+          $tblResumoBody.html('<tr><td colspan="8" class="text-center text-danger">Falha ao carregar resumo.</td></tr>');
           if (HIST_ENABLED) $tblHistBody.html('<tr><td colspan="9" class="text-center text-danger">Falha ao carregar histórico.</td></tr>');
           setFooterTotalsFromResumo({ ent_e: 0, ent_te: 0, sai_s: 0, sai_ts: 0, reservado: 0, disponivel: 0 });
           $('#dep8_hint').addClass('d-none');
           if ($histPager.length) $histPager.hide();
           PROD_HAS_UNICO = false;
           applyQtdMode();
+          msgError(err?.message || 'Falha ao buscar.');
         }
       } finally {
         unlockBtn($btnBuscar);
@@ -1340,6 +1578,7 @@
 
       setFooterTotalsFromResumo({ ent_e: 0, ent_te: 0, sai_s: 0, sai_ts: 0, reservado: 0, disponivel: 0 });
       applyQtdMode();
+      applyDestinoConsumoUI();
     }
     $btnLimparFiltros.on('click.tp', (e) => { e.preventDefault(); limparFiltros(); });
 
@@ -1356,11 +1595,25 @@
       try {
         if (!R.store) throw new Error('Rota store não configurada.');
 
+        const depD  = parseInt($depDestino.val() || 0, 10);
+        const galpD = parseInt($galpDestino.val() || 0, 10);
+
+        // ✅ valida destino (Dep 7 bloqueado; Dep 4 só Galp exceção; outros consumo bloqueado)
+        if (!depD) throw new Error('Selecione o depósito de DESTINO.');
+        if (depD === 7) throw new Error(motivoBloqueioDestino(depD, galpD, DEPOSITOS_CONSUMO, destinoExc));
+        if (DEPOSITOS_CONSUMO.includes(depD)) {
+          if (depD === destinoExc.dep) {
+            if (!galpD) throw new Error(`No Depósito ${destinoExc.dep}, selecione o Galpão ${destinoExc.galp} (Manutenção).`);
+            if (isDestinoBloqueado(depD, galpD)) throw new Error(motivoBloqueioDestino(depD, galpD, DEPOSITOS_CONSUMO, destinoExc));
+          } else {
+            throw new Error(motivoBloqueioDestino(depD, galpD, DEPOSITOS_CONSUMO, destinoExc));
+          }
+        }
+
         const motivoTexto = ($('#motivo_transfer').val()
           ? $('#motivo_transfer').find('option:selected').text().trim()
           : '') || '';
 
-        // ✅ obs do textarea (se existir) tem prioridade
         const obsExtra = ($obsTransfer.length ? String($obsTransfer.val() || '').trim() : '');
         const obsFinal = obsExtra || motivoTexto;
 
@@ -1399,7 +1652,6 @@
 
         if (payload.qtd <= 0) throw new Error('Informe uma quantidade válida ou selecione IDs únicos.');
 
-        // ✅ validação mínima (backend: required|min:3|max:500)
         if (!payload.obs || payload.obs.length < 3) {
           ($obsTransfer.length ? $obsTransfer : $('#motivo_transfer')).focus();
           throw new Error('Informe o motivo/observação da transferência (mín. 3 caracteres).');
@@ -1422,11 +1674,11 @@
         const j = await postJson(resolveUrl(R.store), payload);
         if (!j?.ok) throw new Error(j?.message || 'Erro ao transferir.');
 
-        alert('Transferência concluída!');
+        msgOk('Transferência concluída!');
         $('#btn_buscar').trigger('click');
 
         $('#motivo_transfer').val('');
-        if ($obsTransfer.length) $obsTransfer.val(''); // ✅ limpa textarea
+        if ($obsTransfer.length) $obsTransfer.val('');
 
         resetNoteirosModalOnly();
 
@@ -1439,10 +1691,11 @@
 
         getTransferModal()?.hide();
       } catch (err) {
-        if (err?.name !== 'AbortError') alert(err.message || 'Falha ao transferir.');
+        if (err?.name !== 'AbortError') msgError(err.message || 'Falha ao transferir.');
       } finally {
         transfSending = false;
         unlockBtn($btnTransf);
+        applyDestinoConsumoUI();
       }
     });
 
@@ -1458,23 +1711,22 @@
       $endDestino.html('<option value="">(opcional) Se vazio, usaremos/criaremos o local "GERAL".</option>');
 
       $('#motivo_transfer').val('');
-      if ($obsTransfer.length) $obsTransfer.val(''); // ✅ limpa textarea
+      if ($obsTransfer.length) $obsTransfer.val('');
       if ($dtMov.length) $dtMov.val(todayStr());
 
       resetNoteirosModalOnly();
 
-      if (PROD_HAS_UNICO) {
-        setQtdFromNoteirosCount(0);
-        applyQtdMode();
-      } else {
-        $('#qtd').val('');
-        applyQtdMode();
-      }
+      if (PROD_HAS_UNICO) setQtdFromNoteirosCount(0);
+      else $('#qtd').val('');
+
+      applyQtdMode();
+      applyDestinoConsumoUI();
     }
     $btnLimparModal.on('click.tp', (e) => { e.preventDefault(); limparModalTransferencia(); });
 
     if (modalEl) {
       modalEl.addEventListener('shown.bs.modal', () => {
+        applyDestinoConsumoUI();
         if (lockedNoteiroId && $noteiroModal.data('select2')) lockNoteiroModalField(lockedNoteiroId);
         applyQtdMode();
       });
@@ -1484,6 +1736,10 @@
     }
 
     if ($histPager.length) $histPager.hide();
+
+    // init
+    carregarDepositos().catch(() => {});
+    applyDestinoConsumoUI();
     applyQtdMode();
   }
 
