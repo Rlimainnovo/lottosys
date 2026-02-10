@@ -75,7 +75,7 @@
 
                         {{-- AQUI ENTREGA A TABELA --}}
                         <div id="relatorio-container">
-                            @include('supplyChain.relatorios.partials._estoque_produto_tabela', [
+                             @include('supplychain.relatorios.partials._estoque_produto_tabela', [
                                 'rows' => $rows,
                             ])
                             {{-- se preferir continuar usando a pasta antiga:
@@ -92,7 +92,7 @@
              MODO PARCIAL (AJAX)
              Só entrega a tabela, para o JS plugar no container
            ========================= --}}
-        @include('supplyChain.relatorios.partials._estoque_produto_tabela', [
+         @include('supplychain.relatorios.partials._estoque_produto_tabela', [
             'rows' => $rows,
         ])
         {{-- idem observação acima sobre o caminho antigo, se ainda estiver usando supplychain/... --}}
@@ -126,5 +126,128 @@
         <script src="{{ asset('assets/js/datatable/datatable-extension/custom.js') }}"></script>
         {{-- JS dos relatórios de estoque (DataTables, exportar, etc.) --}}
         <script src="{{ asset('assets/js/rel_estoque.js') }}"></script>
+        <script>
+            (function() {
+                function showFallbackOverlay() {
+                    if (document.getElementById('export-loading-overlay')) {
+                        return;
+                    }
+
+                    const overlay = document.createElement('div');
+                    overlay.id = 'export-loading-overlay';
+                    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;';
+                    overlay.innerHTML = '<div style="background:#fff;border-radius:10px;min-width:280px;max-width:92vw;padding:20px 24px;text-align:center;box-shadow:0 8px 24px rgba(0,0,0,.2)"><div style="font-size:18px;font-weight:700;margin-bottom:6px;">Aguarde</div><div style="font-size:14px;color:#555;">Gerando seu export...</div></div>';
+                    document.body.appendChild(overlay);
+                }
+
+                function showExportAlert() {
+                    if (window.Swal && typeof window.Swal.fire === 'function') {
+                        window.Swal.fire({
+                            title: 'Aguarde',
+                            text: 'Gerando seu export...',
+                            allowEscapeKey: false,
+                            allowOutsideClick: false,
+                            showConfirmButton: false,
+                            didOpen: function() {
+                                window.Swal.showLoading();
+                            }
+                        });
+                        return;
+                    }
+
+                    if (typeof window.swal === 'function') {
+                        window.swal({
+                            title: 'Aguarde',
+                            text: 'Gerando seu export...',
+                            buttons: false,
+                            closeOnClickOutside: false,
+                            closeOnEsc: false
+                        });
+                        return;
+                    }
+
+                    showFallbackOverlay();
+                }
+                
+                function hideExportAlert() {
+                    if (window.Swal && typeof window.Swal.close === 'function') {
+                        window.Swal.close();
+                    }
+
+                    if (typeof window.swal === 'function' && typeof window.swal.close === 'function') {
+                        window.swal.close();
+                    }
+
+                    const overlay = document.getElementById('export-loading-overlay');
+                    if (overlay) {
+                        overlay.remove();
+                    }
+                }
+
+                function getFileNameFromResponse(response) {
+                    const disposition = response.headers.get('Content-Disposition') || '';
+                    const utf8Match = disposition.match(/filename\*=UTF-8''([^;]+)/i);
+
+                    if (utf8Match && utf8Match[1]) {
+                        return decodeURIComponent(utf8Match[1]).replace(/"/g, '').trim();
+                    }
+
+                    const fallbackMatch = disposition.match(/filename=([^;]+)/i);
+                    if (fallbackMatch && fallbackMatch[1]) {
+                        return fallbackMatch[1].replace(/"/g, '').trim();
+                    }
+
+                    return null;
+                }
+
+                function triggerDownload(blob, fileName) {
+                    const objectUrl = window.URL.createObjectURL(blob);
+                    const link = document.createElement('a');
+                    link.href = objectUrl;
+                    link.download = fileName || 'relatorio-estoque-produto';
+                    document.body.appendChild(link);
+                    link.click();
+                    link.remove();
+                    window.URL.revokeObjectURL(objectUrl);
+                }
+
+                $(document).on('click', '.js-export-relatorio', function(e) {
+                    e.preventDefault();
+
+                    const $btn = $(this);
+                    const url = this.href;
+
+                    $btn.addClass('disabled').attr('aria-disabled', 'true');
+                    showExportAlert();
+                    
+                    fetch(url, {
+                            method: 'GET',
+                            credentials: 'same-origin',
+                            headers: {
+                                'X-Requested-With': 'XMLHttpRequest'
+                            }
+                        })
+                        .then(function(response) {
+                            if (!response.ok) {
+                                throw new Error('Falha ao gerar exportação.');
+                            }
+
+                            return Promise.all([response.blob(), getFileNameFromResponse(response)]);
+                        })
+                        .then(function(result) {
+                            const blob = result[0];
+                            const fileName = result[1];
+                            triggerDownload(blob, fileName);
+                        })
+                        .catch(function() {
+                            window.location.href = url;
+                        })
+                        .finally(function() {
+                            hideExportAlert();
+                            $btn.removeClass('disabled').removeAttr('aria-disabled');
+                    
+                });
+            })();
+        </script>
     @endif
 @endsection

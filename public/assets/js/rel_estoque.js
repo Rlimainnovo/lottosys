@@ -171,6 +171,15 @@
     }
   }
 
+// =========================
+    // DATATABLE - Estoque por Produto
+    // =========================
+    function initTabelaProduto(context) {
+        // Relatório "Estoque por Produto" usa paginação e exportação no servidor.
+        // Mantemos a tabela estática para não conflitar com links de paginação do Laravel.
+        return;
+    }
+
   // =========================
   // AJAX filtro Estoque por Posição
   // =========================

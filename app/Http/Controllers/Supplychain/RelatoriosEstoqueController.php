@@ -23,11 +23,11 @@ class RelatoriosEstoqueController extends Controller
     public function estoquePorProduto(Request $request)
     {
         $inicio = $request->input('inicio', $this->dataInicioPadrao());
-
+        $export = $request->input('export');
         // NOVO: só controla se é parcial pela flag "partial"
         $isAjax = $request->boolean('partial');
 
-        $rows = DB::table('lancamento_estoque_nv as le')
+        $query = DB::table('lancamento_estoque_nv as le')
             ->join('produtos as p', 'p.id', '=', 'le.produto_id')
             ->selectRaw("
             p.id               AS produto_id,
@@ -48,16 +48,98 @@ class RelatoriosEstoqueController extends Controller
             // ->where('le.data_movimento', '>=', $inicio)  -- Descomente se quiser filtrar por data
             ->groupBy('p.id', 'p.sku', 'p.nome_descricao')
             ->havingRaw('disponivel != 0')  // Mostrar apenas produtos com saldo
-            ->orderBy('p.nome_descricao', 'asc')
-            ->get();
+            ->orderBy('p.nome_descricao', 'asc');
 
-        return view('supplyChain.relatorios.estoque_produto', [
+        if (in_array($export, ['csv', 'excel'], true)) {
+            return $this->exportarEstoquePorProduto($query->get(), $export);
+        }
+
+        $rows = $query
+            ->paginate(25)
+            ->withQueryString();
+
+         return view('supplychain.relatorios.estoque_produto', [
             'rows'   => $rows,
             'inicio' => $inicio,
             'isAjax' => $isAjax,
         ]);
     }
 
+    private function exportarEstoquePorProduto($rows, string $formato)
+    {
+        if ($formato === 'excel') {
+            return $this->exportarEstoquePorProdutoExcelXml($rows);
+        }
+
+        $nomeArquivo = 'relatorio_estoque_por_produto_' . now()->format('Ymd_His') . '.csv';
+
+        return response()->streamDownload(function () use ($rows) {
+            $handle = fopen('php://output', 'w');
+
+            // BOM UTF-8 para manter acentuação ao abrir no Excel
+            fwrite($handle, "\xEF\xBB\xBF");
+            fputcsv($handle, ['SKU', 'Produto', 'Entradas', 'Saídas', 'Disponível'], ';');
+
+            foreach ($rows as $row) {
+                fputcsv($handle, [
+                    $row->sku,
+                    $row->produto_nome,
+                    (int) $row->entradas,
+                    (int) $row->saidas,
+                    (int) $row->disponivel,
+                ], ';');
+            }
+
+            fclose($handle);
+        }, $nomeArquivo, [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+            'Content-Disposition' => 'attachment; filename="' . $nomeArquivo . '"',
+        ]);
+    }
+
+    private function exportarEstoquePorProdutoExcelXml($rows)
+    {
+        $nomeArquivo = 'relatorio_estoque_por_produto_' . now()->format('Ymd_His') . '.xls';
+
+        return response()->streamDownload(function () use ($rows) {
+            echo "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
+            echo "<?mso-application progid=\"Excel.Sheet\"?>\n";
+            echo '<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" ';
+            echo 'xmlns:o="urn:schemas-microsoft-com:office:office" ';
+            echo 'xmlns:x="urn:schemas-microsoft-com:office:excel" ';
+            echo 'xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">';
+            echo '<Worksheet ss:Name="Estoque por Produto"><Table>';
+
+            echo '<Row>';
+            echo '<Cell><Data ss:Type="String">SKU</Data></Cell>';
+            echo '<Cell><Data ss:Type="String">Produto</Data></Cell>';
+            echo '<Cell><Data ss:Type="String">Entradas</Data></Cell>';
+            echo '<Cell><Data ss:Type="String">Saídas</Data></Cell>';
+            echo '<Cell><Data ss:Type="String">Disponível</Data></Cell>';
+            echo '</Row>';
+
+            foreach ($rows as $row) {
+                echo '<Row>';
+                // SKU como string para preservar zeros à esquerda
+                echo '<Cell><Data ss:Type="String">' . $this->escapeExcelXml((string) ($row->sku ?? '')) . '</Data></Cell>';
+                echo '<Cell><Data ss:Type="String">' . $this->escapeExcelXml((string) ($row->produto_nome ?? '')) . '</Data></Cell>';
+                echo '<Cell><Data ss:Type="Number">' . (float) $row->entradas . '</Data></Cell>';
+                echo '<Cell><Data ss:Type="Number">' . (float) $row->saidas . '</Data></Cell>';
+                echo '<Cell><Data ss:Type="Number">' . (float) $row->disponivel . '</Data></Cell>';
+                echo '</Row>';
+            }
+
+            echo '</Table></Worksheet></Workbook>';
+        }, $nomeArquivo, [
+            'Content-Type' => 'application/vnd.ms-excel; charset=UTF-8',
+            'Content-Disposition' => 'attachment; filename="' . $nomeArquivo . '"',
+        ]);
+    }
+
+    private function escapeExcelXml(string $value): string
+    {
+        return htmlspecialchars($value, ENT_XML1 | ENT_QUOTES, 'UTF-8');
+    }
     /**
      * 2) Relatório: Estoque por Posição (Depósito / Galpão / Local)
      * Compatível com AJAX: a própria view decide se mostra header/filtro.
