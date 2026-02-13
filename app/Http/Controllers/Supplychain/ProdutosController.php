@@ -15,11 +15,35 @@ use Illuminate\Support\Str;
 
 class ProdutosController extends Controller
 {
-    /* =========================
-     * INDEX
-     * ========================= */
+    /* =========================================================
+     * Helpers de “partial”
+     * ========================================================= */
 
-    public function indexProdutos()
+    private function isPartial(Request $request): bool
+    {
+        // seu JS envia ?partial=1
+        return $request->boolean('partial');
+    }
+
+    private function viewIndex(array $data, Request $request)
+    {
+        return view('supplyChain.cadastros.produtos.index_produtos', $data);
+    }
+
+    private function viewCadastro(array $data, Request $request)
+    {
+        if ($this->isPartial($request)) {
+            return view('supplyChain.cadastros.produtos.partials.cad', $data);
+        }
+
+        return view('supplyChain.cadastros.produtos.cad_produtos', $data);
+    }
+
+    /* =========================================================
+     * INDEX
+     * ========================================================= */
+
+    public function indexProdutos(Request $request)
     {
         $produtos = DB::table('produtos as p')
             ->leftJoin('unidade_medidas as um', 'um.id', '=', 'p.id_unidade')
@@ -101,7 +125,7 @@ class ProdutosController extends Controller
                     if (Str::startsWith($raw, ['http://', 'https://']))      $foto = $raw;
                     elseif (Str::startsWith($raw, ['/storage/']))            $foto = url($raw);
                     elseif (Str::contains($raw, '/'))                        $foto = asset('storage/' . ltrim($raw, '/'));
-                    else                                                      $foto = asset('storage/produtos/' . $p->id . '/' . $raw);
+                    else                                                     $foto = asset('storage/produtos/' . $p->id . '/' . $raw);
                 } elseif (!empty($p->anexo)) {
                     $raw = $p->anexo;
                     if (Str::startsWith($raw, ['http://', 'https://']))      $foto = $raw;
@@ -121,12 +145,12 @@ class ProdutosController extends Controller
                 return $p;
             });
 
-        return view('supplyChain.cadastros.produtos.index_produtos', compact('produtos'));
+        return $this->viewIndex(['produtos' => $produtos], $request);
     }
 
-    /* =========================
+    /* =========================================================
      * IMAGENS
-     * ========================= */
+     * ========================================================= */
 
     public function tornarImagemPrincipal(int $imagemId)
     {
@@ -170,16 +194,15 @@ class ProdutosController extends Controller
                     ->update(['principal' => 1, 'updated_at' => now()]);
             }
 
-            // tenta remover o arquivo físico
             $path = $img->caminho ?? $img->path ?? null;
             if ($path) {
                 try {
-                    // se no banco grava só o nome: produtos/{produto_id}/{nome}
                     if (!Str::contains($path, '/')) {
                         $path = 'produtos/' . $img->produto_id . '/' . $path;
                     }
                     Storage::disk('public')->delete($path);
-                } catch (\Throwable $e) {}
+                } catch (\Throwable $e) {
+                }
             }
 
             DB::table($table)->where($pk, $imagemId)->delete();
@@ -188,17 +211,11 @@ class ProdutosController extends Controller
         return response()->json(['ok' => true]);
     }
 
-    /**
-     * Mantendo sua rota atual: GET /estoque/produtos/imagens
-     * Então o produto vem por querystring:
-     *   /estoque/produtos/imagens?produtoId=123
-     * (aceita também produto_id)
-     */
-    public function galeriaImagens(Request $request)
+    public function galeriaImagens(int $produto, Request $request)
     {
-        $produtoId = (int)$request->get('produtoId', $request->get('produto_id', 0));
+        $produtoId = (int)$produto;
         if ($produtoId <= 0) {
-            return response()->json(['ok' => false, 'message' => 'Informe produtoId.'], 422);
+            return response()->json(['ok' => false, 'message' => 'Informe produto válido.'], 422);
         }
 
         $imagens = DB::table('produto_imagens')
@@ -226,13 +243,12 @@ class ProdutosController extends Controller
         ]);
     }
 
-    /* =========================
+    /* =========================================================
      * CADASTRO
-     * ========================= */
+     * ========================================================= */
 
-    public function cadProdutos()
+    public function cadProdutos(Request $request)
     {
-        // SKU numérico de 4 dígitos, tentando evitar colisão
         $sku = null;
         for ($i = 0; $i < 30; $i++) {
             $cand = (string) random_int(1000, 9999);
@@ -245,7 +261,6 @@ class ProdutosController extends Controller
 
         $conteudoTootip = "O conteúdo deste campo será copiado para o item da venda que por sua vez será usado nos documentos fiscais e nas impressão de rascunho de vendas. Apesar do campo não possuir um limite de tamanho, somente os primeiros 500 caracteres serão utilizados na NF-e / NFC-e. Os demais serão ignorados.";
 
-        // Para não depender de Models, mantive via Query Builder
         $tiposProduto  = Schema::hasTable('tipo_produto') ? DB::table('tipo_produto')->where('id_status', 1)->get() : collect();
         $tiposMedida   = Schema::hasTable('unidade_medidas') ? DB::table('unidade_medidas')->where('id_status', 1)->get() : collect();
         $origemTributo = Schema::hasTable('origem_tributo') ? DB::table('origem_tributo')->where('id_status', 1)->get() : collect();
@@ -257,16 +272,20 @@ class ProdutosController extends Controller
 
         $status = Schema::hasTable('status') ? DB::table('status')->get() : collect();
 
-        return view('supplyChain.cadastros.produtos.cad_produtos', [
-            'status'           => $status,
-            'fornecedores_prod'=> $fornecedores,
-            'sku'              => $sku,
-            'tiposProduto'     => $tiposProduto,
-            'tiposMedida'      => $tiposMedida,
-            'origemTributo'    => $origemTributo,
-            'tipoItem'         => $tipoItem,
-            'maisInformacao'   => $conteudoTootip,
-        ]);
+        $data = [
+            'status'            => $status,
+            'fornecedores_prod' => $fornecedores,
+            'sku'               => $sku,
+            'tiposProduto'      => $tiposProduto,
+            'tiposMedida'       => $tiposMedida,
+            'origemTributo'     => $origemTributo,
+            'tipoItem'          => $tipoItem,
+            'maisInformacao'    => $conteudoTootip,
+            'ncmSelecionado'    => null,
+            'fornPreset'        => [],
+        ];
+
+        return $this->viewCadastro($data, $request);
     }
 
     public function listarNcm(Request $request)
@@ -277,7 +296,7 @@ class ProdutosController extends Controller
             ->select('id', 'codigo', 'descricao')
             ->where(function ($w) use ($term) {
                 $w->where('descricao', 'like', "%{$term}%")
-                  ->orWhere('codigo', 'like', "%{$term}%");
+                    ->orWhere('codigo', 'like', "%{$term}%");
             })
             ->orderBy('codigo')
             ->limit(50)
@@ -286,9 +305,12 @@ class ProdutosController extends Controller
         return response()->json($query);
     }
 
+    /* =========================================================
+     * CREATE
+     * ========================================================= */
+
     public function createProdutos(Request $request)
     {
-        // (mantive a sua validação e lógica original, só com imports e segurança)
         $rules = [
             'codigosku_prod'       => ['required', 'string', 'max:50'],
             'desc_prod'            => ['required', 'string', 'max:200'],
@@ -316,8 +338,9 @@ class ProdutosController extends Controller
             'imagens'              => ['nullable', 'array'],
             'imagens.*'            => ['image', 'mimes:jpg,jpeg,png,webp,gif', 'max:4096'],
 
-            'fornecedores'                        => ['required', 'array', 'min:1', 'max:3'],
-            'fornecedores.*.fornecedor_id'        => ['required', 'integer', Rule::exists('fornecedor', 'id')],
+            // ✅ AGORA FORNECEDORES É OPCIONAL
+            'fornecedores'                        => ['nullable', 'array', 'max:3'],
+            'fornecedores.*.fornecedor_id'        => ['nullable', 'integer', Rule::exists('fornecedor', 'id')],
             'fornecedores.*.valor'                => ['nullable', 'string', 'max:50'],
             'fornecedores.*.moeda'                => ['nullable', 'string', 'max:3'],
             'fornecedores.*.vendedor'             => ['nullable', 'string', 'max:100'],
@@ -340,10 +363,16 @@ class ProdutosController extends Controller
         $validated = $validator->validated();
         $valorProduto = $this->toDecimal($validated['valor_prod'] ?? null);
 
+        // ✅ protege quando não vier fornecedores
+        $fornecedoresInput = $validated['fornecedores'] ?? [];
+
+        // filtra: remove vazios / deduplica / limita 3
         $seen = [];
-        $fornecedores = array_values(array_filter($validated['fornecedores'], function ($f) use (&$seen) {
-            if (!isset($f['fornecedor_id'])) return false;
+        $fornecedores = array_values(array_filter($fornecedoresInput, function ($f) use (&$seen) {
+            if (!is_array($f)) return false;
+            if (!isset($f['fornecedor_id']) || $f['fornecedor_id'] === '' || $f['fornecedor_id'] === null) return false;
             $id = (int)$f['fornecedor_id'];
+            if ($id <= 0) return false;
             if (isset($seen[$id])) return false;
             $seen[$id] = true;
             return true;
@@ -400,9 +429,10 @@ class ProdutosController extends Controller
 
                 $produtoId = DB::table('produtos')->insertGetId($payload);
 
-                // fornecedores
+                // fornecedores (opcional)
                 if (!empty($fornecedores)) {
                     $pivotTable = Schema::hasTable('produto_fornecedor') ? 'produto_fornecedor' : 'produtos_fornecedor';
+
                     $rows = [];
                     foreach ($fornecedores as $f) {
                         $rows[] = [
@@ -467,7 +497,10 @@ class ProdutosController extends Controller
 
             foreach ($uploadedFiles as $u) {
                 if (!empty($u['stored_path'])) {
-                    try { Storage::disk('public')->delete($u['stored_path']); } catch (\Throwable $ee) {}
+                    try {
+                        Storage::disk('public')->delete($u['stored_path']);
+                    } catch (\Throwable $ee) {
+                    }
                 }
             }
 
@@ -478,6 +511,210 @@ class ProdutosController extends Controller
             ], 500);
         }
     }
+
+    /* =========================================================
+     * UPDATE
+     * ========================================================= */
+
+    public function updateProdutos(Request $request, int $id)
+    {
+        $produto = DB::table('produtos')->where('id', $id)->first();
+        if (!$produto) {
+            return response()->json(['ok' => false, 'message' => 'Produto não encontrado.'], 404);
+        }
+
+        $rules = [
+            'codigosku_prod'       => ['required', 'string', 'max:50'],
+            'desc_prod'            => ['required', 'string', 'max:200'],
+            'apelido_prod'         => ['required', 'string', 'max:50'],
+            'id_tipo_itemprod'     => ['nullable', 'integer'],
+            'id_unidadeprod'       => ['required', 'integer'],
+            'status_prod'          => ['nullable', 'integer'],
+            'valor_prod'           => ['nullable', 'string', 'max:50'],
+
+            'ncmprod'              => ['nullable'],
+            'cestprod'             => ['nullable', 'string', 'max:7'],
+            'icms_prod'            => ['nullable', 'string', 'max:50'],
+            'ipi_prod'             => ['nullable', 'string', 'max:50'],
+            'pis_prod'             => ['nullable', 'string', 'max:50'],
+            'cofins_prod'          => ['nullable', 'string', 'max:50'],
+            'icmsst_prod'          => ['nullable', 'string', 'max:50'],
+            'piscoMonofasico_prod' => ['nullable', 'string', 'max:50'],
+            'distrito_prod'        => ['nullable', 'string', 'max:50'],
+
+            'estoque_min'          => ['nullable', 'string', 'max:50'],
+            'estoque_max'          => ['nullable', 'string', 'max:50'],
+            'prazo_rep'            => ['nullable', 'string', 'max:50'],
+            'obs_prod'             => ['nullable', 'string', 'max:200'],
+
+            'imagens'              => ['nullable', 'array'],
+            'imagens.*'            => ['image', 'mimes:jpg,jpeg,png,webp,gif', 'max:4096'],
+
+            // ✅ AGORA FORNECEDORES É OPCIONAL NO UPDATE
+            'fornecedores'                 => ['nullable', 'array', 'max:3'],
+            'fornecedores.*.fornecedor_id' => ['nullable', 'integer', Rule::exists('fornecedor', 'id')],
+            'fornecedores.*.valor'         => ['nullable', 'string', 'max:50'],
+            'fornecedores.*.vendedor'      => ['nullable', 'string', 'max:100'],
+            'fornecedores.*.prioridade'    => ['nullable', 'integer'],
+            'fornecedores.*.moeda'         => ['nullable', 'string', 'max:3'],
+        ];
+
+        $validator = Validator::make($request->all(), $rules);
+        if ($validator->fails()) {
+            return response()->json(['errors' => $validator->errors()], 422);
+        }
+
+        $validated = $validator->validated();
+        $uploadedFiles = [];
+
+        // ✅ Só vamos mexer nos fornecedores se o request trouxe a chave "fornecedores"
+        $shouldUpdateFornecedores = $request->has('fornecedores');
+        $fornecedores = [];
+
+        if ($shouldUpdateFornecedores) {
+            $fornecedoresInput = $validated['fornecedores'] ?? [];
+
+            $seen = [];
+            $fornecedores = array_values(array_filter($fornecedoresInput, function ($f) use (&$seen) {
+                if (!is_array($f)) return false;
+                if (!isset($f['fornecedor_id']) || $f['fornecedor_id'] === '' || $f['fornecedor_id'] === null) return false;
+                $id = (int)$f['fornecedor_id'];
+                if ($id <= 0) return false;
+                if (isset($seen[$id])) return false;
+                $seen[$id] = true;
+                return true;
+            }));
+            $fornecedores = array_slice($fornecedores, 0, 3);
+
+            foreach ($fornecedores as $i => &$f) {
+                $f['valor']      = $this->toDecimal($f['valor'] ?? null);
+                $f['prioridade'] = isset($f['prioridade']) && $f['prioridade'] !== null ? (int)$f['prioridade'] : ($i + 1);
+                $f['moeda']      = strtoupper($f['moeda'] ?? 'BRL');
+                if (!empty($f['vendedor'])) {
+                    $f['observacoes'] = 'Vendedor: ' . $f['vendedor'];
+                }
+            }
+            unset($f);
+        }
+
+        try {
+            DB::transaction(function () use ($id, $validated, $fornecedores, $shouldUpdateFornecedores, $request, &$uploadedFiles) {
+                $ncmId = $this->resolveNcmId($validated['ncmprod'] ?? null);
+
+                $payload = [
+                    'id_tipo_item'     => $validated['id_tipo_itemprod'] ?? null,
+                    'id_unidade'       => $validated['id_unidadeprod'],
+                    'id_status'        => $validated['status_prod'] ?? 1,
+                    'nome_descricao'   => $validated['desc_prod'],
+                    'sku'              => $validated['codigosku_prod'],
+                    'apelido'          => $validated['apelido_prod'] ?? '',
+                    'preco'            => $this->toDecimal($validated['valor_prod'] ?? null),
+                    'ncm_id'           => $ncmId,
+                    'cest'             => $validated['cestprod'] ?? null,
+                    'icms'             => $validated['icms_prod'] ?? '',
+                    'ipi'              => $validated['ipi_prod'] ?? '',
+                    'pis'              => $validated['pis_prod'] ?? '',
+                    'cofins'           => $validated['cofins_prod'] ?? '',
+                    'icms_st'          => $validated['icmsst_prod'] ?? '',
+                    'pisco_monofasico' => $validated['piscoMonofasico_prod'] ?? '',
+                    'distrito'         => $validated['distrito_prod'] ?? '',
+                    'estoque_minimo'   => $validated['estoque_min'] ?? '',
+                    'estoque_maximo'   => $validated['estoque_max'] ?? '',
+                    'obs'              => $validated['obs_prod'] ?? '',
+                    'prazo_reposicao'  => $validated['prazo_rep'] ?? '',
+                    'updated_at'       => now(),
+                ];
+
+                $colsTabela = Schema::getColumnListing('produtos');
+                $payload    = array_intersect_key($payload, array_flip($colsTabela));
+
+                DB::table('produtos')->where('id', $id)->update($payload);
+
+                // ✅ Fornecedores: só atualiza se a chave veio no request
+                $pivotTable = Schema::hasTable('produto_fornecedor') ? 'produto_fornecedor' : 'produtos_fornecedor';
+
+                if ($shouldUpdateFornecedores) {
+                    // remove os atuais e reinsere (pode ficar sem fornecedores, se o usuário quiser)
+                    DB::table($pivotTable)->where('produto_id', $id)->delete();
+
+                    $rows = [];
+                    foreach ($fornecedores as $f) {
+                        $rows[] = [
+                            'produto_id'    => $id,
+                            'fornecedor_id' => (int)$f['fornecedor_id'],
+                            'prioridade'    => (int)$f['prioridade'],
+                            'preco'         => $f['valor'] ?? null,
+                            'moeda'         => strtoupper($f['moeda'] ?? 'BRL'),
+                            'ativo'         => 1,
+                            'observacoes'   => $f['observacoes'] ?? null,
+                            'created_at'    => now(),
+                            'updated_at'    => now(),
+                        ];
+                    }
+                    if (!empty($rows)) {
+                        DB::table($pivotTable)->insert($rows);
+                    }
+                }
+
+                // Novas imagens (adiciona sem remover as existentes)
+                $arquivos = $request->file('imagens', []);
+                if (!empty($arquivos)) {
+                    $jaTemPrincipal = DB::table('produto_imagens')
+                        ->where('produto_id', $id)
+                        ->where('principal', 1)
+                        ->exists();
+
+                    $rowsImgs = [];
+                    foreach ($arquivos as $idx => $file) {
+                        if (!$file || !$file->isValid()) continue;
+
+                        $ext  = strtolower($file->getClientOriginalExtension() ?: $file->extension());
+                        $name = uniqid('', true) . ($ext ? '.' . $ext : '');
+                        $dir  = 'produtos/' . $id;
+                        $path = $dir . '/' . $name;
+
+                        $file->storeAs($dir, $name, 'public');
+                        $uploadedFiles[] = ['stored_path' => $path];
+
+                        $rowsImgs[] = [
+                            'produto_id' => $id,
+                            'caminho'    => $name,
+                            'principal'  => (!$jaTemPrincipal && $idx === 0) ? 1 : 0,
+                            'created_at' => now(),
+                            'updated_at' => now(),
+                        ];
+                    }
+
+                    if (!empty($rowsImgs)) {
+                        DB::table('produto_imagens')->insert($rowsImgs);
+                    }
+                }
+            });
+
+            return response()->json(['ok' => true, 'message' => 'Produto atualizado com sucesso.']);
+        } catch (\Throwable $e) {
+            Log::error('Erro ao atualizar produto', ['id' => $id, 'e' => $e]);
+
+            foreach ($uploadedFiles as $u) {
+                if (!empty($u['stored_path'])) {
+                    try {
+                        Storage::disk('public')->delete($u['stored_path']);
+                    } catch (\Throwable $ee) {
+                    }
+                }
+            }
+
+            return response()->json([
+                'ok'      => false,
+                'message' => 'Erro ao atualizar produto.',
+                'error'   => $e->getMessage(),
+            ], 500);
+        }
+    }
+
+    /* =========================================================
+     * Detalhes (mantido)
+     * ========================================================= */
 
     public function DetalhesProdutos(Request $request)
     {
@@ -516,7 +753,11 @@ class ProdutosController extends Controller
         return response()->json($produtos);
     }
 
-    public function editProdutos(int $id)
+    /* =========================================================
+     * EDIT
+     * ========================================================= */
+
+    public function editProdutos(Request $request, int $id)
     {
         $produto = DB::table('produtos')->where('id', $id)->first();
         abort_if(!$produto, 404);
@@ -566,8 +807,7 @@ class ProdutosController extends Controller
 
         $sku = $produto->sku ?? null;
 
-        return view('supplyChain.cadastros.produtos.cad_produtos', [
-            'mode'              => 'edit',
+        $data = [
             'produto'           => $produto,
             'ncmSelecionado'    => $ncmSelecionado,
             'tipoItem'          => $tipoItem,
@@ -577,12 +817,14 @@ class ProdutosController extends Controller
             'fornPivot'         => $fornPivot,
             'fornPreset'        => $fornPreset,
             'sku'               => $sku,
-        ]);
+        ];
+
+        return $this->viewCadastro($data, $request);
     }
 
-    /* =========================
-     * VIEW (SEU MÉTODO INTEIRO)
-     * ========================= */
+    /* =========================================================
+     * VIEW (offcanvas)
+     * ========================================================= */
 
     public function viewProdutos(int $id)
     {
@@ -827,7 +1069,6 @@ class ProdutosController extends Controller
             }
         }
 
-        /* ------------------------- RENDERIZAÇÃO ------------------------ */
         $data = [
             'produto'               => $produto,
             'fornecedores'          => $fornecedores,
@@ -844,9 +1085,9 @@ class ProdutosController extends Controller
         return view('supplyChain.produtos.view', $data);
     }
 
-    /* =========================
+    /* =========================================================
      * DESATIVAR / DELETE (lógico)
-     * ========================= */
+     * ========================================================= */
 
     public function desativar(int $id)
     {
@@ -878,9 +1119,9 @@ class ProdutosController extends Controller
         return $this->desativar((int)$id);
     }
 
-    /* =========================
-     * SELECT2 (se usar)
-     * ========================= */
+    /* =========================================================
+     * SELECT2
+     * ========================================================= */
 
     public function produtosSelect2(Request $request)
     {
@@ -890,8 +1131,8 @@ class ProdutosController extends Controller
             ->where('id_status', 1)
             ->when($q, fn($w) => $w->where(function ($x) use ($q) {
                 $x->where('nome_descricao', 'like', "%{$q}%")
-                  ->orWhere('sku', 'like', "%{$q}%")
-                  ->orWhere('id', $q);
+                    ->orWhere('sku', 'like', "%{$q}%")
+                    ->orWhere('id', $q);
             }))
             ->limit(50)
             ->get(['id', 'sku', 'nome_descricao']);
@@ -901,9 +1142,9 @@ class ProdutosController extends Controller
         );
     }
 
-    /* =========================
+    /* =========================================================
      * FORNECEDOR
-     * ========================= */
+     * ========================================================= */
 
     public function pegarFornecedor(Request $request)
     {
@@ -967,9 +1208,9 @@ class ProdutosController extends Controller
         return response()->json(['resultcid' => $resultcid]);
     }
 
-    /* =========================
+    /* =========================================================
      * HELPERS
-     * ========================= */
+     * ========================================================= */
 
     private function resolveNcmId($ncmInput): ?int
     {

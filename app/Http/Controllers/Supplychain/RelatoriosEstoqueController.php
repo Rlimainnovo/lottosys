@@ -5,7 +5,6 @@ namespace App\Http\Controllers\Supplychain;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Carbon;
 
 class RelatoriosEstoqueController extends Controller
 {
@@ -17,60 +16,144 @@ class RelatoriosEstoqueController extends Controller
         return now()->format('Y') . '-10-01';
     }
 
-    /**
-     * 1) Relatório: Estoque por Produto (Entradas / Saídas / Disponível)
-     */
-    public function estoquePorProduto(Request $request)
-    {
-        $inicio = $request->input('inicio', $this->dataInicioPadrao());
+    // =========================================================
+    // 1) Relatório: Estoque por Produto (Entradas / Saídas / Disponível)
+    // =========================================================
 
-        // NOVO: só controla se é parcial pela flag "partial"
-        $isAjax = $request->boolean('partial');
+   public function estoquePorProduto(Request $request)
+{
+    $inicio = $request->input('inicio', $this->dataInicioPadrao());
+    $export = $request->input('export');
+    $isAjax = $request->boolean('partial');
 
-        $rows = DB::table('lancamento_estoque_nv as le')
-            ->join('produtos as p', 'p.id', '=', 'le.produto_id')
-            ->selectRaw("
-            p.id               AS produto_id,
-            p.sku              AS sku,
-            p.nome_descricao   AS produto_nome,  -- ✅ MANTENDO produto_nome (como estava antes)
-            
-            -- Total de Entradas (E) autorizadas
-            COALESCE(SUM(CASE WHEN le.tipo = 'E' AND le.autoriza = 1 THEN le.qtd ELSE 0 END), 0) AS entradas,
-            
-            -- Total de Saídas (S) autorizadas
-            COALESCE(SUM(CASE WHEN le.tipo = 'S' AND le.autoriza = 1 THEN le.qtd ELSE 0 END), 0) AS saidas,
-            
-            -- DISPONÍVEL (Saldo Físico Total) = Entradas - Saídas
-            COALESCE(SUM(CASE WHEN le.tipo = 'E' AND le.autoriza = 1 THEN le.qtd ELSE 0 END), 0) - 
-            COALESCE(SUM(CASE WHEN le.tipo = 'S' AND le.autoriza = 1 THEN le.qtd ELSE 0 END), 0) AS disponivel
+    $query = DB::table('lancamento_estoque_nv as le')
+        ->join('produtos as p', 'p.id', '=', 'le.produto_id')
+        ->where('le.autoriza', 1)
+        ->where('p.id_status', 1)
+        ->selectRaw("
+            p.id             AS produto_id,
+            p.sku            AS sku,
+            p.nome_descricao AS produto_nome,
+
+            COALESCE(SUM(CASE WHEN le.tipo IN ('E','TE') THEN le.qtd ELSE 0 END), 0)
+                AS entradas,
+
+            COALESCE(SUM(CASE
+                WHEN le.tipo = 'TS' THEN le.qtd
+                WHEN le.tipo = 'S'  AND le.transfer_origem_local IS NULL THEN le.qtd
+                ELSE 0
+            END), 0) AS saidas,
+
+            COALESCE(SUM(CASE WHEN le.tipo IN ('E','TE') THEN le.qtd ELSE 0 END), 0)
+            -
+            COALESCE(SUM(CASE
+                WHEN le.tipo = 'TS' THEN le.qtd
+                WHEN le.tipo = 'S'  AND le.transfer_origem_local IS NULL THEN le.qtd
+                ELSE 0
+            END), 0) AS disponivel
         ")
-            ->where('p.ativo', 1)
-            // ->where('le.data_movimento', '>=', $inicio)  -- Descomente se quiser filtrar por data
-            ->groupBy('p.id', 'p.sku', 'p.nome_descricao')
-            ->havingRaw('disponivel != 0')  // Mostrar apenas produtos com saldo
-            ->orderBy('p.nome_descricao', 'asc')
-            ->get();
+        ->groupBy('p.id', 'p.sku', 'p.nome_descricao')
+        ->havingRaw('disponivel != 0')
+        ->orderBy('p.nome_descricao', 'asc');
 
-        return view('supplyChain.relatorios.estoque_produto', [
-            'rows'   => $rows,
-            'inicio' => $inicio,
-            'isAjax' => $isAjax,
+    // Export continua funcionando via server-side (rota com ?export=csv|excel)
+    if (in_array($export, ['csv', 'excel'], true)) {
+        return $this->exportarEstoquePorProduto($query->get(), $export);
+    }
+
+    // ✅ get() em vez de paginate() — DataTables faz a paginação client-side
+    $rows = $query->get();
+
+    return view('supplyChain.relatorios.estoque_produto', [
+        'rows'   => $rows,
+        'inicio' => $inicio,
+        'isAjax' => $isAjax,
+    ]);
+}
+
+    private function exportarEstoquePorProduto($rows, string $formato)
+    {
+        if ($formato === 'excel') {
+            return $this->exportarEstoquePorProdutoExcelXml($rows);
+        }
+
+        $nomeArquivo = 'relatorio_estoque_por_produto_' . now()->format('Ymd_His') . '.csv';
+
+        return response()->streamDownload(function () use ($rows) {
+            $handle = fopen('php://output', 'w');
+
+            // BOM UTF-8 para manter acentuação ao abrir no Excel
+            fwrite($handle, "\xEF\xBB\xBF");
+            fputcsv($handle, ['SKU', 'Produto', 'Entradas', 'Saídas', 'Disponível'], ';');
+
+            foreach ($rows as $row) {
+                fputcsv($handle, [
+                    $row->sku,
+                    $row->produto_nome,
+                    (int) $row->entradas,
+                    (int) $row->saidas,
+                    (int) $row->disponivel,
+                ], ';');
+            }
+
+            fclose($handle);
+        }, $nomeArquivo, [
+            'Content-Type'        => 'text/csv; charset=UTF-8',
+            'Content-Disposition' => 'attachment; filename="' . $nomeArquivo . '"',
         ]);
     }
 
-    /**
-     * 2) Relatório: Estoque por Posição (Depósito / Galpão / Local)
-     * Compatível com AJAX: a própria view decide se mostra header/filtro.
-     */
+    private function exportarEstoquePorProdutoExcelXml($rows)
+    {
+        $nomeArquivo = 'relatorio_estoque_por_produto_' . now()->format('Ymd_His') . '.xls';
 
-    /**
-     * 2) Relatório: Estoque por Posição (Depósito / Galpão / Local)
-     * Com filtros completos: produto, depósito, galpões, locais, data início e fim
-     */
+        return response()->streamDownload(function () use ($rows) {
+            echo "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
+            echo "<?mso-application progid=\"Excel.Sheet\"?>\n";
+            echo '<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" ';
+            echo 'xmlns:o="urn:schemas-microsoft-com:office:office" ';
+            echo 'xmlns:x="urn:schemas-microsoft-com:office:excel" ';
+            echo 'xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">';
+            echo '<Worksheet ss:Name="Estoque por Produto"><Table>';
+
+            echo '<Row>';
+            echo '<Cell><Data ss:Type="String">SKU</Data></Cell>';
+            echo '<Cell><Data ss:Type="String">Produto</Data></Cell>';
+            echo '<Cell><Data ss:Type="String">Entradas</Data></Cell>';
+            echo '<Cell><Data ss:Type="String">Saídas</Data></Cell>';
+            echo '<Cell><Data ss:Type="String">Disponível</Data></Cell>';
+            echo '</Row>';
+
+            foreach ($rows as $row) {
+                echo '<Row>';
+                echo '<Cell><Data ss:Type="String">'  . $this->escapeExcelXml((string) ($row->sku          ?? '')) . '</Data></Cell>';
+                echo '<Cell><Data ss:Type="String">'  . $this->escapeExcelXml((string) ($row->produto_nome ?? '')) . '</Data></Cell>';
+                echo '<Cell><Data ss:Type="Number">'  . (float) $row->entradas   . '</Data></Cell>';
+                echo '<Cell><Data ss:Type="Number">'  . (float) $row->saidas     . '</Data></Cell>';
+                echo '<Cell><Data ss:Type="Number">'  . (float) $row->disponivel . '</Data></Cell>';
+                echo '</Row>';
+            }
+
+            echo '</Table></Worksheet></Workbook>';
+        }, $nomeArquivo, [
+            'Content-Type'        => 'application/vnd.ms-excel; charset=UTF-8',
+            'Content-Disposition' => 'attachment; filename="' . $nomeArquivo . '"',
+        ]);
+    }
+
+    private function escapeExcelXml(string $value): string
+    {
+        return htmlspecialchars($value, ENT_XML1 | ENT_QUOTES, 'UTF-8');
+    }
+
+    // =========================================================
+    // 2) Relatório: Estoque por Posição (Depósito / Galpão / Local)
+    // =========================================================
+
     public function estoquePorPosicao(Request $request)
     {
-        $inicio     = $request->input('inicio', $this->dataInicioPadrao()); // usado só pra preencher o input
-        $fim        = $request->input('fim'); // snapshot até esta data
+        $inicio     = $request->input('inicio', $this->dataInicioPadrao());
+        $fim        = $request->input('fim');
         $produtoId  = $request->input('produto_id');
         $depositoId = $request->input('deposito_id');
 
@@ -91,89 +174,56 @@ class RelatoriosEstoqueController extends Controller
             ->join('galpoes   as g', 'g.id', '=', 'le.galpao_id')
             ->join('locais    as l', 'l.id', '=', 'le.local_id')
             ->join('produtos  as p', 'p.id', '=', 'le.produto_id')
+            ->where('le.autoriza', 1)       // ✅ apenas lançamentos autorizados
+            ->where('p.id_status', 1)       // ✅ apenas produtos ativos
             ->selectRaw("
-            p.id              AS produto_id,
-            p.sku             AS sku,
-            p.nome_descricao  AS produto_nome,
-            d.id              AS deposito_id,
-            d.nome            AS deposito,
-            g.id              AS galpao_id,
-            g.nome            AS galpao,
-            l.id              AS local_id,
-            l.local           AS local,
-            l.rua             AS local_rua,
+                p.id             AS produto_id,
+                p.sku            AS sku,
+                p.nome_descricao AS produto_nome,
+                d.id             AS deposito_id,
+                d.nome           AS deposito,
+                g.id             AS galpao_id,
+                g.nome           AS galpao,
+                l.id             AS local_id,
+                l.local          AS local,
+                l.rua            AS local_rua,
 
-            COALESCE(SUM(CASE WHEN le.tipo = 'E'  AND le.autoriza = 1 THEN le.qtd ELSE 0 END), 0) AS entradas,
-            COALESCE(SUM(CASE WHEN le.tipo = 'TE' AND le.autoriza = 1 THEN le.qtd ELSE 0 END), 0) AS transfers_entrada,
-            COALESCE(SUM(CASE WHEN le.tipo = 'TS' AND le.autoriza = 1 THEN le.qtd ELSE 0 END), 0) AS transfers_saida,
-            COALESCE(SUM(CASE
-                WHEN le.tipo = 'S'
-                 AND le.autoriza = 1
-                 AND le.transfer_origem_local IS NULL
-                THEN le.qtd ELSE 0
-            END), 0) AS saidas,
+                COALESCE(SUM(CASE WHEN le.tipo = 'E'  THEN le.qtd ELSE 0 END), 0) AS entradas,
+                COALESCE(SUM(CASE WHEN le.tipo = 'TE' THEN le.qtd ELSE 0 END), 0) AS transfers_entrada,
+                COALESCE(SUM(CASE WHEN le.tipo = 'TS' THEN le.qtd ELSE 0 END), 0) AS transfers_saida,
+                COALESCE(SUM(CASE
+                    WHEN le.tipo = 'S' AND le.transfer_origem_local IS NULL
+                    THEN le.qtd ELSE 0
+                END), 0) AS saidas,
 
-            COALESCE(SUM(CASE WHEN le.tipo = 'E'  AND le.autoriza = 1 THEN le.qtd ELSE 0 END), 0) +
-            COALESCE(SUM(CASE WHEN le.tipo = 'TE' AND le.autoriza = 1 THEN le.qtd ELSE 0 END), 0) -
-            COALESCE(SUM(CASE WHEN le.tipo = 'TS' AND le.autoriza = 1 THEN le.qtd ELSE 0 END), 0) -
-            COALESCE(SUM(CASE
-                WHEN le.tipo = 'S'
-                 AND le.autoriza = 1
-                 AND le.transfer_origem_local IS NULL
-                THEN le.qtd ELSE 0
-            END), 0) AS disponivel
-        ")
-            ->where('le.autoriza', 1)
-            ->where('p.id_status', 1);
+                -- Disponível = E + TE - TS - S_definitiva
+                COALESCE(SUM(CASE WHEN le.tipo IN ('E','TE') THEN le.qtd ELSE 0 END), 0)
+                -
+                COALESCE(SUM(CASE
+                    WHEN le.tipo = 'TS' THEN le.qtd
+                    WHEN le.tipo = 'S'  AND le.transfer_origem_local IS NULL THEN le.qtd
+                    ELSE 0
+                END), 0) AS disponivel
+            ");
 
-        // Regra depósitos
-        $query->where(function ($q) {
-            $q->whereNotIn('le.deposito_id', [4, 7])
-                ->orWhere(function ($q2) {
-                    $q2->where('le.deposito_id', 4)->where('le.galpao_id', 9);
-                });
-        });
-
-        /**
-         * ✅ IMPORTANTE:
-         * Para "saldo atual", NÃO aplique inicio aqui.
-         * Se aplicar, você corta histórico e o saldo some.
-         */
+        // ✅ Sem filtro hard-coded de depósitos — todos os depósitos são considerados
 
         // Snapshot até a data fim (se vier)
         if (!empty($fim)) {
             $query->whereDate('le.data_movimento', '<=', $fim);
         }
 
-        // Filtros
-        if (!empty($produtoId)) {
-            $query->where('le.produto_id', $produtoId);
-        }
-
-        if (!empty($depositoId)) {
-            $query->where('le.deposito_id', $depositoId);
-        }
-
-        if (!empty($galpoesSelecionados)) {
-            $query->whereIn('le.galpao_id', $galpoesSelecionados);
-        }
-
-        if (!empty($locaisSelecionados)) {
-            $query->whereIn('le.local_id', $locaisSelecionados);
-        }
+        if (!empty($produtoId))          $query->where('le.produto_id', $produtoId);
+        if (!empty($depositoId))         $query->where('le.deposito_id', $depositoId);
+        if (!empty($galpoesSelecionados)) $query->whereIn('le.galpao_id', $galpoesSelecionados);
+        if (!empty($locaisSelecionados))  $query->whereIn('le.local_id',  $locaisSelecionados);
 
         $rows = $query
             ->groupBy(
-                'p.id',
-                'p.sku',
-                'p.nome_descricao',
-                'd.id',
-                'd.nome',
-                'g.id',
-                'g.nome',
-                'l.id',
-                'l.local',
-                'l.rua'
+                'p.id', 'p.sku', 'p.nome_descricao',
+                'd.id', 'd.nome',
+                'g.id', 'g.nome',
+                'l.id', 'l.local', 'l.rua'
             )
             ->havingRaw('disponivel != 0')
             ->orderBy('p.sku')
@@ -182,7 +232,7 @@ class RelatoriosEstoqueController extends Controller
             ->orderBy('l.local')
             ->get();
 
-        // combos
+        // Combos para os filtros
         $depositos = DB::table('depositos')->select('id', 'nome')->orderBy('nome')->get();
 
         $queryGalpoes = DB::table('galpoes')->select('id', 'nome', 'deposito_id');
@@ -229,13 +279,10 @@ class RelatoriosEstoqueController extends Controller
         ));
     }
 
+    // =========================================================
+    // 3) Relatório: Movimentos por Produto (Detalhado)
+    // =========================================================
 
-
-
-
-    /**
-     * 3) Relatório: Movimentos por Produto (Detalhado)
-     */
     public function movimentosPorProduto(Request $request)
     {
         $inicio    = $request->input('inicio', $this->dataInicioPadrao());
@@ -246,25 +293,28 @@ class RelatoriosEstoqueController extends Controller
             ->join('galpoes   as g', 'g.id', '=', 'le.galpao_id')
             ->join('locais    as l', 'l.id', '=', 'le.local_id')
             ->join('produtos  as p', 'p.id', '=', 'le.produto_id')
+            ->where('le.autoriza', 1)       // ✅ apenas lançamentos autorizados
+            ->where('p.id_status', 1)       // ✅ apenas produtos ativos
+            ->whereIn('le.tipo', ['E', 'S', 'TE', 'TS'])  // ✅ todos os tipos
             ->select([
                 'le.id',
                 'le.data_movimento',
                 'le.created_at',
                 'le.tipo',
                 'le.qtd',
-                'd.id  as deposito_id',
+                'le.transfer_origem_local',
+                'le.transfer_dest_local',
+                'd.id   as deposito_id',
                 'd.nome as deposito',
-                'g.id  as galpao_id',
+                'g.id   as galpao_id',
                 'g.nome as galpao',
-                'l.id  as local_id',
+                'l.id   as local_id',
                 'l.local as local',
                 'l.rua   as local_rua',
-                'p.id  as produto_id',
+                'p.id   as produto_id',
                 'p.sku',
                 'p.nome_descricao as produto_nome',
-            ])
-            ->where('le.autoriza', 1)
-            ->whereIn('le.tipo', ['E', 'S']);
+            ]);
 
         if (!empty($produtoId)) {
             $query->where('le.produto_id', $produtoId);
@@ -283,22 +333,17 @@ class RelatoriosEstoqueController extends Controller
         ]);
     }
 
-    /**
-     * 4) Relatório de Noteiros (IDs Únicos)
-     *
-     * Fonte: produto_noteiros
-     * Junta com: lancamento_estoque_nv (APENAS autoriza=1), produtos e endereços.
-     * Filtros: status, produto_id, deposito_id, galpoes[], locais[], noteiro.
-     */
+    // =========================================================
+    // 4) Relatório de Noteiros (IDs Únicos)
+    // =========================================================
+
     public function relatorioNoteiros(Request $request)
     {
-        // status vem da TABELA produto_noteiros (coluna pn.status)
         $status     = $request->input('status');
         $produtoId  = $request->input('produto_id');
         $depositoId = $request->input('deposito_id');
         $noteiro    = $request->input('noteiro');
 
-        // Lista de status VÁLIDOS da tabela produto_noteiros
         $statusPermitidos = [
             'em_estoque',
             'reservado',
@@ -308,12 +353,10 @@ class RelatoriosEstoqueController extends Controller
             'devolvido',
         ];
 
-        // Se vier algo fora da lista (ou vazio), não aplica filtro de status
         if (!in_array($status, $statusPermitidos, true)) {
             $status = null;
         }
 
-        // novos filtros (multi/single-select) – limpa valores vazios
         $galpoesSelecionados = array_filter(
             (array) $request->input('galpoes', []),
             fn($v) => $v !== null && $v !== ''
@@ -323,109 +366,61 @@ class RelatoriosEstoqueController extends Controller
             fn($v) => $v !== null && $v !== ''
         );
 
-        // Detecta AJAX
         $isAjax = $request->boolean('partial');
 
         $query = DB::table('produto_noteiros as pn')
-
-            // Lançamento (apenas autoriza=1)
             ->leftJoin('lancamento_estoque_nv as le', function ($join) {
                 $join->on('le.id', '=', 'pn.lancamento_id')
-                    ->where('le.autoriza', '=', 1);
+                    ->where('le.autoriza', '=', 1);     // ✅ apenas lançamentos autorizados
             })
-
-            // Produto
             ->join('produtos as p', 'p.id', '=', 'pn.produto_id')
-
-            // Endereços
             ->leftJoin('depositos as d', 'd.id', '=', 'le.deposito_id')
             ->leftJoin('galpoes   as g', 'g.id', '=', 'le.galpao_id')
             ->leftJoin('locais    as l', 'l.id', '=', 'le.local_id')
-
+            ->where('p.id_status', 1)                   // ✅ apenas produtos ativos
             ->selectRaw("
-            pn.id,
-            pn.id_noteiro,
-            pn.status,
-            pn.created_at,
+                pn.id,
+                pn.id_noteiro,
+                pn.status,
+                pn.created_at,
 
-            -- lançamento
-            le.id              AS lancamento_id,
-            le.tipo            AS lancamento_tipo,
-            le.data_movimento  AS lancamento_data,
-            le.obc_lanc        AS lancamento_obc,
+                le.id             AS lancamento_id,
+                le.tipo           AS lancamento_tipo,
+                le.data_movimento AS lancamento_data,
+                le.obc_lanc       AS lancamento_obc,
 
-            -- produto
-            p.id               AS produto_id,
-            p.sku,
-            p.nome_descricao   AS produto_nome,
+                p.id              AS produto_id,
+                p.sku,
+                p.nome_descricao  AS produto_nome,
 
-            -- endereço
-            d.id               AS deposito_id,
-            d.nome             AS deposito,
-            g.id               AS galpao_id,
-            g.nome             AS galpao,
-            l.id               AS local_id,
-            l.local            AS local,
-            l.rua              AS rua
-        ")
-            ->where('p.id_status', 1); // se quiser só produtos ativos, mantém isso
-        // se quiser TODOS os noteiros, mesmo de produto inativo, remova essa linha
+                d.id              AS deposito_id,
+                d.nome            AS deposito,
+                g.id              AS galpao_id,
+                g.nome            AS galpao,
+                l.id              AS local_id,
+                l.local           AS local,
+                l.rua             AS rua
+            ");
 
-        // ===== FILTROS =====
-
-        // 👉 Status da TABELA produto_noteiros
-        if (!empty($status)) {
-            $query->where('pn.status', $status);
-        }
-
-        if (!empty($produtoId)) {
-            $query->where('p.id', $produtoId);
-        }
-
-        if (!empty($depositoId)) {
-            $query->where('le.deposito_id', $depositoId);
-        }
-
-        if (!empty($galpoesSelecionados)) {
-            $query->whereIn('le.galpao_id', $galpoesSelecionados);
-        }
-
-        if (!empty($locaisSelecionados)) {
-            $query->whereIn('le.local_id', $locaisSelecionados);
-        }
-
-        if (!empty($noteiro)) {
-            $query->where('pn.id_noteiro', $noteiro);
-        }
+        if (!empty($status))              $query->where('pn.status', $status);
+        if (!empty($produtoId))           $query->where('p.id', $produtoId);
+        if (!empty($depositoId))          $query->where('le.deposito_id', $depositoId);
+        if (!empty($galpoesSelecionados)) $query->whereIn('le.galpao_id', $galpoesSelecionados);
+        if (!empty($locaisSelecionados))  $query->whereIn('le.local_id',  $locaisSelecionados);
+        if (!empty($noteiro))             $query->where('pn.id_noteiro', $noteiro);
 
         $rows = $query
             ->orderBy('p.sku')
             ->orderBy('pn.id_noteiro')
             ->get();
 
-        // combos (mesmos do relatório de posição)
-        $depositos = DB::table('depositos')
-            ->select('id', 'nome')
-            ->orderBy('nome')
-            ->get();
+        $depositos = DB::table('depositos')->select('id', 'nome')->orderBy('nome')->get();
+        $galpoes   = DB::table('galpoes')->select('id', 'nome')->orderBy('nome')->get();
+        $locais    = DB::table('locais')->select('id', 'local as descricao')->orderBy('local')->get();
 
-        $galpoes = DB::table('galpoes')
-            ->select('id', 'nome')
-            ->orderBy('nome')
-            ->get();
-
-        $locais = DB::table('locais')
-            ->select('id', 'local as descricao')
-            ->orderBy('local')
-            ->get();
-
-        // Texto do produto (para o campo de busca)
         $produtoNome = null;
         if (!empty($produtoId)) {
-            $p = DB::table('produtos')
-                ->where('id', $produtoId)
-                ->first(['id', 'sku', 'nome_descricao', 'apelido']);
-
+            $p = DB::table('produtos')->where('id', $produtoId)->first(['id', 'sku', 'nome_descricao', 'apelido']);
             if ($p) {
                 $parts = array_filter([
                     $p->sku ?? '',
@@ -452,6 +447,9 @@ class RelatoriosEstoqueController extends Controller
         ]);
     }
 
+    // =========================================================
+    // Busca de produtos (autocomplete)
+    // =========================================================
 
     public function buscarProdutosRelatorio(Request $request)
     {
@@ -464,7 +462,7 @@ class RelatoriosEstoqueController extends Controller
 
         $rows = DB::table('produtos as p')
             ->select('p.id', 'p.sku', 'p.nome_descricao', 'p.apelido')
-            ->where('p.id_status', 1) // apenas produtos ativos
+            ->where('p.id_status', 1)
             ->where(function ($w) use ($like) {
                 $w->where('p.sku', 'like', $like)
                     ->orWhere('p.nome_descricao', 'like', $like)
@@ -474,19 +472,15 @@ class RelatoriosEstoqueController extends Controller
             ->limit(20)
             ->get();
 
-        // Formato compatível com o processResults do JS (tipo Select2/autocomplete)
         $results = $rows->map(function ($p) {
             $partSku  = $p->sku ? $p->sku . ' - ' : '';
             $partNome = $p->apelido ?: $p->nome_descricao;
-
             return [
                 'id'   => $p->id,
                 'text' => trim($partSku . $partNome),
             ];
         });
 
-        return response()->json([
-            'results' => $results,
-        ]);
+        return response()->json(['results' => $results]);
     }
 }
