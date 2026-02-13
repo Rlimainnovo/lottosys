@@ -252,6 +252,7 @@ class ChamadosNovoController extends Controller
     public function lista(Request $r)
     {
         $status = trim((string) $r->query('status', ''));
+        $prioridade = trim((string) $r->query('prioridade', ''));
         $tipo   = trim((string) $r->query('tipo', ''));
         $q      = trim((string) $r->query('q', ''));
 
@@ -265,6 +266,7 @@ class ChamadosNovoController extends Controller
         $hasTecId   = $this->hasColumn($tbl, 'tecnico_id');
         $hasNotiTec = $this->hasColumn($tbl, 'tem_novo_comentario_tec');
         $hasNotiCli = $this->hasColumn($tbl, 'tem_novo_comentario_cli');
+        $hasPrioridade = $this->hasColumn($tbl, 'prioridade');
 
         $cols = [
             'mc.id',
@@ -301,6 +303,9 @@ class ChamadosNovoController extends Controller
 
         if ($status !== '' && strtolower($status) !== 'todos') {
             $qb->where('mc.status', $status);
+        }
+        if ($hasPrioridade && $prioridade !== '' && strtolower($prioridade) !== 'todas') {
+            $qb->where('mc.prioridade', $prioridade);
         }
         if ($tipo !== '' && strtolower($tipo) !== 'todos') {
             $qb->where('mc.tipo', $tipo);

@@ -153,6 +153,7 @@
     function params() {
       return {
         status: $('#f-status').val() || '',
+        prioridade: $('#f-prioridade').val() || '',
         tipo: $('#f-tipo').val() || '',
         q: $('#f-q').val() || ''
       };
@@ -265,10 +266,12 @@
       language: { url: '//cdn.datatables.net/plug-ins/1.13.6/i18n/pt-BR.json' }
     });
 
-    ['#f-status', '#f-tipo'].forEach(sel => {
+    //['#f-status', '#f-tipo'].forEach(sel => {
+    ['#f-status', '#f-prioridade', '#f-tipo'].forEach(sel => {
       $(sel).on('change', () => DT.ajax.reload());
     });
-    $('#f-q').on('keyup', (e) => { if (e.key === 'Enter') DT.ajax.reload(); });
+    //$('#f-q').on('keyup', (e) => { if (e.key === 'Enter') DT.ajax.reload(); });
+    $('#f-q').on('input', () => DT.ajax.reload());
 
     window.addEventListener('resize', () => {
       try { DT.columns.adjust(); } catch (_) { }
