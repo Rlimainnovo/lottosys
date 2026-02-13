@@ -166,15 +166,15 @@
                             <label class="form-label">Tipo</label>
                             <select id="f-tipo" class="form-select">
                                 <option value="">Todos</option>
-                                <option>manutencao_interna</option>
-                                <option>manutencao_externa</option>
-                                <option>suporte</option>
-                                <option>solicitacao</option>
-                                <option>instalacao</option>
-                                <option>calibracao</option>
-                                <option>preventiva</option>
-                                <option>corretiva</option>
-                                <option>outros</option>
+                                                                <option value="manutencao_interna">Manutenção Interna</option>
+                                <option value="manutencao_externa">Manutenção Externa</option>
+                                <option value="suporte">Suporte</option>
+                                <option value="solicitacao">Solicitação</option>
+                                <option value="instalacao">Instalação</option>
+                                <option value="calibracao">Calibração</option>
+                                <option value="preventiva">Preventiva</option>
+                                <option value="corretiva">Corretiva</option>
+                                <option value="outros">Outros</option>
                             </select>
                             
                         </div>
