@@ -713,6 +713,7 @@ Route::middleware(['web', 'auth:web'])->group(function () {
 
         Route::prefix('produtos')->name('produtos.')->controller(ProdutosController::class)->group(function () {
 
+
             // (mantendo seus endpoints “antigos”, mas agora dentro de /estoque/produtos)
             Route::get('produtos_index', 'indexProdutos')->name('index');      // estoque.produtos.index
             Route::get('produtos_cad',   'cadProdutos')->name('cad');          // estoque.produtos.cad
@@ -809,7 +810,7 @@ Route::middleware(['web', 'auth:web'])->group(function () {
             Route::get('/s2/locais',       [ChamadosNovoController::class, 's2Locais'])->name('s2.locais');
             Route::get('/s2/maquinas',     [ChamadosNovoController::class, 's2Maquinas'])->name('s2.maquinas');
 
-             // ✅ NOVAS ROTAS: Depósitos e Galpões (dinâmicos)
+            // ✅ NOVAS ROTAS: Depósitos e Galpões (dinâmicos)
             Route::get('/depositos',       [ChamadosNovoController::class, 'getDepositos'])->name('depositos');
             Route::get('/galpoes',         [ChamadosNovoController::class, 'getGalpoes'])->name('galpoes.byDeposito');
 
@@ -862,8 +863,6 @@ Route::middleware(['web', 'auth:web'])->group(function () {
                 ->whereNumber('id')->name('anexos');
             Route::post('/{id}/anexar',        [ChamadosNovoController::class, 'anexar'])
                 ->whereNumber('id')->name('anexar');
-
-                
         });
 
         // ========== Manutenção ==========

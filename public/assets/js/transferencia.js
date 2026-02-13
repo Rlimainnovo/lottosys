@@ -2,12 +2,13 @@
 // ✅ Mantém todas as funcionalidades
 // ✅ Auto-detecta NOVO vs LEGADO (tabs/targets)
 // ✅ Rotas: SC_ROUTES.transferencias.* (com fallbacks pros nomes antigos)
-// ✅ Depósitos consumo (4/7): ORIGEM pode; DESTINO bloqueia com exceção (Dep 4 / Galp 14)
+// ✅ Depósitos consumo (4/7): ORIGEM pode; DESTINO bloqueia com exceção (Dep 4 todos os galpões)
 // ✅ Lê exceção do Blade: data-dep-destino-excecao / data-galp-destino-excecao
 // ✅ Usa data-depositos-consumo do blade se existir (fallback [4,7])
 // ✅ Integra badge #badge_destino_consumo e alerta #alert_destino_dep4_galp (se existirem)
 // ✅ Desabilita botão Transferir quando destino inválido
 // ✅ Evita quebrar quando histórico foi removido (410 ou retorno não-json)
+// ✅ Response resumoProduto: usa j.totais (campo unificado, sem totais_resumo/totais_gerais)
 
 ;(function ($, window, document) {
   "use strict";
@@ -96,10 +97,6 @@
   // ============================
   //  REGRAS / CONSTANTES
   // ============================
-  // Regra do RESUMO/TOTAIS (hint): Dep 4 é consumo, mas Dep4/Galp9 (Montagem) entra nos totais
-  const DEP_TOTAIS_EXCECAO  = 4;
-  const GALP_TOTAIS_EXCECAO = 9;
-
   function getDepositosConsumoFromDOM() {
     try {
       const v = $('.tp-page').first().data('depositos-consumo');
@@ -113,17 +110,9 @@
   }
 
   function getDestinoExcecaoFromDOM($page) {
-    // Blade novo injeta: data-dep-destino-excecao / data-galp-destino-excecao
-    const dep = parseInt(($page.data('dep-destino-excecao') ?? 4), 10) || 4;
+    const dep  = parseInt(($page.data('dep-destino-excecao')  ?? 4),  10) || 4;
     const galp = parseInt(($page.data('galp-destino-excecao') ?? 14), 10) || 14;
     return { dep, galp };
-  }
-
-  function entraNosTotais(depositoId, galpaoId, depositosConsumo) {
-    const dep  = parseInt(depositoId || 0, 10);
-    const galp = parseInt(galpaoId || 0, 10);
-    if (!depositosConsumo.includes(dep)) return true;
-    return (dep === DEP_TOTAIS_EXCECAO && galp === GALP_TOTAIS_EXCECAO);
   }
 
   // ============================
@@ -160,7 +149,7 @@
 
   function todayStr() {
     const d = new Date();
-    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const m   = String(d.getMonth() + 1).padStart(2, '0');
     const day = String(d.getDate()).padStart(2, '0');
     return `${d.getFullYear()}-${m}-${day}`;
   }
@@ -278,22 +267,21 @@
   //  DESTINO: regras (consumo + exceção)
   // ============================
   function destinoPermitido(depId, galpId, depositosConsumo, DESTINO_EXCECOES) {
-    const dep  = parseInt(depId || 0, 10);
+    const dep  = parseInt(depId  || 0, 10);
     const galp = parseInt(galpId || 0, 10);
 
     if (!depositosConsumo.includes(dep)) return true;
 
     const allowed = DESTINO_EXCECOES[dep];
     if (Array.isArray(allowed) && allowed.length) {
-      // se galp ainda não selecionado, deixamos seguir na UI, mas bloquearemos o "Transferir"
-      if (!galp) return true;
+      if (!galp) return true; // galpão ainda não selecionado — deixa prosseguir na UI
       return allowed.includes(galp);
     }
     return false;
   }
 
   function motivoBloqueioDestino(depId, galpId, depositosConsumo, destinoExc) {
-    const dep  = parseInt(depId || 0, 10);
+    const dep  = parseInt(depId  || 0, 10);
     const galp = parseInt(galpId || 0, 10);
 
     if (!depositosConsumo.includes(dep)) return '';
@@ -316,28 +304,27 @@
 
     const $page = $('.tp-page');
     const DEPOSITOS_CONSUMO = getDepositosConsumoFromDOM();
+    const destinoExc        = getDestinoExcecaoFromDOM($page);
 
-    const destinoExc = getDestinoExcecaoFromDOM($page);
-
-    // ✅ Exceções de DESTINO permitidas dentro de depósitos de consumo (vem do Blade)
+    // Exceções de DESTINO permitidas dentro de depósitos de consumo (vem do Blade)
     const DESTINO_EXCECOES = {};
     DESTINO_EXCECOES[destinoExc.dep] = [destinoExc.galp];
 
-    const $busca = $('#busca_produto');
-    const $produtoId = $('#produto_id');
-    const $dtIni = $('#dt_ini');
-    const $dtFim = $('#dt_fim');
-    const $btnBuscar = $('#btn_buscar');
+    const $busca            = $('#busca_produto');
+    const $produtoId        = $('#produto_id');
+    const $dtIni            = $('#dt_ini');
+    const $dtFim            = $('#dt_fim');
+    const $btnBuscar        = $('#btn_buscar');
     const $btnLimparFiltros = $('#btn_limpar_filtros');
 
     const $noteiroFiltroInput = $('#filtro_noteiro');
-    const $noteiroFiltroId = $('#filtro_noteiro_id');
-    const $noteiroChip = $('#noteiro_chip');
+    const $noteiroFiltroId    = $('#filtro_noteiro_id');
+    const $noteiroChip        = $('#noteiro_chip');
 
-    const $cardResumo = $('#card_resumo');
+    const $cardResumo    = $('#card_resumo');
     const $cardHistorico = $('#card_historico');
     const $tblResumoBody = $('#tbl_resumo tbody');
-    const $tblHistBody = $('#tbl_hist tbody');
+    const $tblHistBody   = $('#tbl_hist tbody');
 
     const $histPager = $('#hist_pager');
     const $histPrev  = $('#hist_prev');
@@ -352,7 +339,7 @@
       if ($tblHistBody.length) {
         $tblHistBody.html(`<tr><td colspan="9" class="text-center text-muted">${msg || 'Histórico desativado nesta tela.'}</td></tr>`);
       }
-      if ($histPager.length) $histPager.hide();
+      if ($histPager.length)    $histPager.hide();
       if ($cardHistorico.length) $cardHistorico.addClass('d-none');
     }
 
@@ -364,12 +351,12 @@
       noteiroMode: false
     };
 
-    const $resumoImg   = $('#resumo_img');
-    const $resumoEmpty = $('#resumo_img_empty');
-    const $zoomBtn     = $('#btn_zoom_preview');
-    const $imgModal    = $('#modal_img_prod');
-    const $imgModalSrc = $('#modal_img_prod_src');
-    let produtoImgUrl  = '';
+    const $resumoImg    = $('#resumo_img');
+    const $resumoEmpty  = $('#resumo_img_empty');
+    const $zoomBtn      = $('#btn_zoom_preview');
+    const $imgModal     = $('#modal_img_prod');
+    const $imgModalSrc  = $('#modal_img_prod_src');
+    let produtoImgUrl   = '';
 
     const modalEl = document.getElementById('modal_transferencia');
     const getTransferModal = () =>
@@ -383,18 +370,17 @@
     const $galpDestino = $('#galpao_destino');
     const $endDestino  = $('#end_destino');
 
-    const $dtMov       = $('#data_movimento');
-    const $qtd         = $('#qtd');
-    const $btnTransf   = $('#btn_transferir');
+    const $dtMov          = $('#data_movimento');
+    const $qtd            = $('#qtd');
+    const $btnTransf      = $('#btn_transferir');
     const $btnLimparModal = $('#btn_limpar');
 
-    const $badgeDestinoConsumo = $('#badge_destino_consumo');
+    const $badgeDestinoConsumo  = $('#badge_destino_consumo');
     const $alertDestinoDep4Galp = $('#alert_destino_dep4_galp');
+    const $obsTransfer          = $('#obs_transfer');
 
-    const $obsTransfer = $('#obs_transfer');
-
-    const urlNoteirosAmplo   = ($page.data('url-noteiros') || R.noteirosSelect2 || '').toString();
-    const urlNoteirosEndereco = ($page.data('url-noteiros-endereco') || R.noteirosPorEndereco || '').toString();
+    const urlNoteirosAmplo    = ($page.data('url-noteiros')          || R.noteirosSelect2      || '').toString();
+    const urlNoteirosEndereco = ($page.data('url-noteiros-endereco') || R.noteirosPorEndereco  || '').toString();
     const $noteiroModal = $('#noteiro_id_modal');
     const $noteiroCount = $('#noteiro_count');
     const $noteiroTags  = $('#noteiro_tags');
@@ -433,37 +419,30 @@
     }
 
     function shouldDisableTransferByDestino() {
-      const dep  = parseInt($depDestino.val() || 0, 10);
+      const dep  = parseInt($depDestino.val()  || 0, 10);
       const galp = parseInt($galpDestino.val() || 0, 10);
 
-      // nada selecionado ainda -> não trava (deixa usuário preencher)
       if (!dep) return false;
-
-      // dep 7 -> travado sempre
       if (dep === 7) return true;
 
-      // depósitos consumo (inclui dep4): se dep4, exige galp exc; se outros consumo, bloqueia geral
       if (DEPOSITOS_CONSUMO.includes(dep)) {
         if (dep === destinoExc.dep) {
-          // se escolheu dep4 mas não escolheu galp ainda -> trava o transferir para forçar seleção
           if (!galp) return true;
           return isDestinoBloqueado(dep, galp);
         }
         return true;
       }
 
-      // depósito normal: ok
       return false;
     }
 
     function applyDestinoConsumoUI() {
       if (!$depDestino.length) return;
 
-      const dep  = parseInt($depDestino.val() || 0, 10);
-      const galp = parseInt($galpDestino.val() || 0, 10);
+      const dep      = parseInt($depDestino.val()  || 0, 10);
+      const galp     = parseInt($galpDestino.val() || 0, 10);
       const isConsumo = dep && DEPOSITOS_CONSUMO.includes(dep);
 
-      // badge
       if ($badgeDestinoConsumo.length) {
         if (!isConsumo) {
           $badgeDestinoConsumo.addClass('d-none');
@@ -477,31 +456,25 @@
         }
       }
 
-      // alerta inline (dep4/galp14)
       if ($alertDestinoDep4Galp.length) {
         const show =
           dep === destinoExc.dep &&
-          (
-            !galp || // ainda não escolheu galpão
-            (galp && isDestinoBloqueado(dep, galp)) // tentou algo inválido
-          );
+          (!galp || (galp && isDestinoBloqueado(dep, galp)));
         $alertDestinoDep4Galp.toggleClass('d-none', !show);
       }
 
-      // dep 7: limpa combos
       if (dep === 7) {
         $galpDestino.html('<option value="">Destino bloqueado (consumo)</option>').val('');
         $endDestino.html('<option value="">Destino bloqueado (consumo)</option>').val('');
       }
 
-      // desabilita/abilita botão transferir conforme destino
       if ($btnTransf.length) {
         $btnTransf.prop('disabled', shouldDisableTransferByDestino());
       }
     }
 
     // ============================
-    // data modal
+    //  DATA MODAL
     // ============================
     if ($dtMov.length) {
       const today = todayStr();
@@ -516,12 +489,11 @@
     }
 
     let resumoReqCtrl = null;
-    let histReqCtrl = null;
+    let histReqCtrl   = null;
 
-    let lastSearchNoteiroId = '';
+    let lastSearchNoteiroId       = '';
     let lastSearchNoteiroHasStock = false;
-
-    let lockedNoteiroId = null;
+    let lockedNoteiroId           = null;
 
     // ============================
     //  MODO QTD (por ID Único)
@@ -539,7 +511,7 @@
       if (!$qtd.length) return;
 
       const vals = ($noteiroModal.val() || []);
-      const n = Array.isArray(vals) ? vals.length : (vals ? 1 : 0);
+      const n    = Array.isArray(vals) ? vals.length : (vals ? 1 : 0);
 
       if (PROD_HAS_UNICO) {
         setQtdReadonly(true);
@@ -597,15 +569,15 @@
 
     function resetNoteiros() {
       if ($noteiroFiltroInput.length) $noteiroFiltroInput.val('');
-      if ($noteiroFiltroId.length) $noteiroFiltroId.val('');
-      if ($noteiroChip.length) $noteiroChip.text('');
+      if ($noteiroFiltroId.length)    $noteiroFiltroId.val('');
+      if ($noteiroChip.length)        $noteiroChip.text('');
 
       if ($noteiroModal.length) {
         if ($noteiroModal.data('select2')) $noteiroModal.val(null).trigger('change');
         else $noteiroModal.val('');
       }
       if ($noteiroCount.length) $noteiroCount.text('0 selecionado(s)');
-      if ($noteiroTags.length) $noteiroTags.empty();
+      if ($noteiroTags.length)  $noteiroTags.empty();
 
       unlockNoteiroModalField();
       applyQtdMode();
@@ -613,9 +585,9 @@
 
     function selectProduto(p) {
       if (!p) return;
-      const sku  = (p.sku ?? '') + '';
-      const nome = (p.nome_descricao ?? p.nome ?? '') + '';
-      const nick = (p.apelido ?? '') + '';
+      const sku    = (p.sku ?? '') + '';
+      const nome   = (p.nome_descricao ?? p.nome ?? '') + '';
+      const nick   = (p.apelido ?? '') + '';
       const rotulo = nick || nome || sku || p.id;
 
       $busca.val(`${sku ? sku + ' — ' : ''}${rotulo}`);
@@ -699,7 +671,7 @@
 
     function selectNoteiro(item) {
       if (!item) return;
-      const id = (item.id || item.id_noteiro || '').toString().trim();
+      const id  = (item.id || item.id_noteiro || '').toString().trim();
       const txt = item.text || id;
       if (!id) return;
 
@@ -775,10 +747,10 @@
     //  NOTEIROS — SELECT2 (MODAL, POR ENDEREÇO)
     // ============================
     const origemParams = () => ({
-      produto_id: parseInt($produtoId.val() || '0', 10) || '',
-      deposito_id: parseInt($depOrigem.val() || '0', 10) || '',
-      galpao_id: parseInt($galpOrigem.val() || '0', 10) || '',
-      local_id: parseInt($endOrigem.val() || '0', 10) || ''
+      produto_id:  parseInt($produtoId.val()  || '0', 10) || '',
+      deposito_id: parseInt($depOrigem.val()  || '0', 10) || '',
+      galpao_id:   parseInt($galpOrigem.val() || '0', 10) || '',
+      local_id:    parseInt($endOrigem.val()  || '0', 10) || ''
     });
 
     const origemPreenchida = () => {
@@ -788,7 +760,7 @@
 
     function selectedSet($el) {
       const vals = ($el.val() || []);
-      const arr = Array.isArray(vals) ? vals : (vals ? [vals] : []);
+      const arr  = Array.isArray(vals) ? vals : (vals ? [vals] : []);
       return new Set(arr.map(v => String(v)));
     }
 
@@ -810,11 +782,10 @@
       const id = (item.id || '').toString().trim();
       if (!id) return item.text;
 
-      const rawStatus = (item.status || '').toString().toLowerCase();
+      const rawStatus  = (item.status || '').toString().toLowerCase();
       const statusText = rawStatus || 'sem_status';
-      const ok = (rawStatus === 'em_estoque' || rawStatus === 'disponivel');
-
-      const checked = selectedSet($noteiroModal).has(String(id));
+      const ok         = (rawStatus === 'em_estoque' || rawStatus === 'disponivel');
+      const checked    = selectedSet($noteiroModal).has(String(id));
 
       return $(`
         <div class="noteiro-card" data-id="${id}">
@@ -855,7 +826,7 @@
       });
 
       $noteiroTags.off('click.tp', '.rm').on('click.tp', '.rm', function () {
-        const id = String($(this).data('id') || '');
+        const id   = String($(this).data('id') || '');
         const vals = ($el.val() || []).filter(v => String(v) !== id);
         $el.val(vals).trigger('change');
       });
@@ -876,7 +847,7 @@
 
       if ($el.data('select2')) $el.select2('destroy');
 
-      const $parentModal = $el.closest('.modal');
+      const $parentModal  = $el.closest('.modal');
       const dropdownParent = $parentModal.length ? $parentModal : $(document.body);
 
       $el.select2({
@@ -925,7 +896,7 @@
         },
         language: {
           inputTooShort: () => 'Digite para pesquisar…',
-          noResults: () => 'Nenhum ID único elegível neste endereço.'
+          noResults:     () => 'Nenhum ID único elegível neste endereço.'
         }
       });
 
@@ -941,7 +912,7 @@
             e.preventDefault();
             e.stopPropagation();
 
-            const id = String($(this).data('id') || '').trim();
+            const id  = String($(this).data('id') || '').trim();
             if (!id) return;
 
             const arr = Array.from(selectedSet($el));
@@ -963,7 +934,7 @@
       $el.off('change.tp_noteiros').on('change.tp_noteiros', function () {
         setTimeout(() => {
           const vals = ($el.val() || []);
-          const n = Array.isArray(vals) ? vals.length : (vals ? 1 : 0);
+          const n    = Array.isArray(vals) ? vals.length : (vals ? 1 : 0);
 
           if ($noteiroCount.length) $noteiroCount.text(n ? `${n} selecionado(s)` : '0 selecionado(s)');
           renderNoteiroTags($el);
@@ -984,7 +955,7 @@
         else $noteiroModal.val('');
       }
       if ($noteiroCount.length) $noteiroCount.text('0 selecionado(s)');
-      if ($noteiroTags.length) $noteiroTags.empty();
+      if ($noteiroTags.length)  $noteiroTags.empty();
       lockedNoteiroId = null;
       $noteiroModal.prop('disabled', false);
       applyQtdMode();
@@ -998,12 +969,14 @@
     // ============================
     //  FOOTER TOTAIS
     // ============================
+    const TOTAIS_ZERO = { ent_e: 0, ent_te: 0, sai_s: 0, sai_ts: 0, reservado: 0, disponivel: 0 };
+
     function setFooterTotalsFromResumo(t) {
-      $('#ft_e').text(nf3.format(+t.ent_e || 0));
-      $('#ft_te').text(nf3.format(+t.ent_te || 0));
-      $('#ft_s').text(nf3.format(+t.sai_s || 0));
-      $('#ft_ts').text(nf3.format(+t.sai_ts || 0));
-      $('#ft_reservado').text(nf3.format(+t.reservado || 0));
+      $('#ft_e').text(nf3.format(+t.ent_e      || 0));
+      $('#ft_te').text(nf3.format(+t.ent_te     || 0));
+      $('#ft_s').text(nf3.format(+t.sai_s      || 0));
+      $('#ft_ts').text(nf3.format(+t.sai_ts     || 0));
+      $('#ft_reservado').text(nf3.format(+t.reservado  || 0));
       $('#ft_disponivel').text(nf3.format(+t.disponivel || 0));
     }
 
@@ -1015,30 +988,27 @@
 
       if (!rows.length) {
         $tblResumoBody.append('<tr><td colspan="8" class="text-center text-muted">Sem movimentações para este produto.</td></tr>');
-        setFooterTotalsFromResumo({ ent_e: 0, ent_te: 0, sai_s: 0, sai_ts: 0, reservado: 0, disponivel: 0 });
+        setFooterTotalsFromResumo(TOTAIS_ZERO);
         return;
       }
 
       const frg = document.createDocumentFragment();
 
       rows.forEach(r => {
-        const depId  = parseInt(r.deposito_id || 0, 10);
-        const galpId = parseInt(r.galpao_id || 0, 10);
-
         const disponivel = (+r.saldo_disponivel || 0);
 
-        const badgeE = (+r.ent_e || 0) > 0 ? 'badge-entrada' : 'badge-zero';
-        const badgeTE = (+r.ent_te || 0) > 0 ? 'badge-entrada' : 'badge-zero';
-        const badgeS = (+r.sai_s || 0) > 0 ? 'badge-saida' : 'badge-zero';
-        const badgeTS = (+r.sai_ts || 0) > 0 ? 'badge-saida' : 'badge-zero';
-        const badgeReservado = (+r.reservado || 0) > 0 ? 'badge-saida' : 'badge-zero';
-        const badgeDisponivel = disponivel > 0 ? 'badge-disponivel' : 'badge-zero';
+        const badgeE         = (+r.ent_e      || 0) > 0 ? 'badge-entrada'    : 'badge-zero';
+        const badgeTE        = (+r.ent_te     || 0) > 0 ? 'badge-entrada'    : 'badge-zero';
+        const badgeS         = (+r.sai_s      || 0) > 0 ? 'badge-saida'      : 'badge-zero';
+        const badgeTS        = (+r.sai_ts     || 0) > 0 ? 'badge-saida'      : 'badge-zero';
+        const badgeReservado = (+r.reservado  || 0) > 0 ? 'badge-saida'      : 'badge-zero';
+        const badgeDisp      = disponivel           > 0 ? 'badge-disponivel' : 'badge-zero';
 
         const enderecoTitulo = `${r.deposito ?? ''} / ${r.galpao ?? ''}`;
         let enderecoDetalhes = '';
         if ((r.rua ?? '-') !== '-' || (r.local ?? '-') !== '-') {
           const parts = [];
-          if ((r.rua ?? '-') !== '-') parts.push(`Rua: ${r.rua}`);
+          if ((r.rua   ?? '-') !== '-') parts.push(`Rua: ${r.rua}`);
           if ((r.local ?? '-') !== '-') parts.push(`Local: ${r.local}`);
           enderecoDetalhes = parts.join(' / ');
         }
@@ -1047,7 +1017,8 @@
         if (disponivel > 0) {
           acaoHtml = `
             <button type="button"
-              data-dep="${depId}" data-galpao="${galpId}" data-end="${r.endereco_id || ''}" data-avail="${disponivel}"
+              data-dep="${r.deposito_id || ''}" data-galpao="${r.galpao_id || ''}"
+              data-end="${r.endereco_id || ''}" data-avail="${disponivel}"
               class="btn btn-success btn-sm btn-efetivar sel-origem">Efetivar</button>`;
         } else {
           acaoHtml = `<span class="text-muted">—</span>`;
@@ -1059,12 +1030,12 @@
             <div class="endereco-title">${enderecoTitulo}</div>
             ${enderecoDetalhes ? `<div class="endereco-details">${enderecoDetalhes}</div>` : ''}
           </td>
-          <td class="text-center"><span class="badge-movimentacao ${badgeE}">${nf3.format(+r.ent_e || 0)}</span></td>
-          <td class="text-center"><span class="badge-movimentacao ${badgeTE}">${nf3.format(+r.ent_te || 0)}</span></td>
-          <td class="text-center"><span class="badge-movimentacao ${badgeS}">${nf3.format(+r.sai_s || 0)}</span></td>
-          <td class="text-center"><span class="badge-movimentacao ${badgeTS}">${nf3.format(+r.sai_ts || 0)}</span></td>
+          <td class="text-center"><span class="badge-movimentacao ${badgeE}">${nf3.format(+r.ent_e   || 0)}</span></td>
+          <td class="text-center"><span class="badge-movimentacao ${badgeTE}">${nf3.format(+r.ent_te  || 0)}</span></td>
+          <td class="text-center"><span class="badge-movimentacao ${badgeS}">${nf3.format(+r.sai_s   || 0)}</span></td>
+          <td class="text-center"><span class="badge-movimentacao ${badgeTS}">${nf3.format(+r.sai_ts  || 0)}</span></td>
           <td class="text-center"><span class="badge-movimentacao ${badgeReservado}">${nf3.format(+r.reservado || 0)}</span></td>
-          <td class="text-center"><span class="badge-movimentacao ${badgeDisponivel}">${nf3.format(disponivel)}</span></td>
+          <td class="text-center"><span class="badge-movimentacao ${badgeDisp}">${nf3.format(disponivel)}</span></td>
           <td class="text-center">${acaoHtml}</td>
         `;
         frg.appendChild(tr);
@@ -1074,19 +1045,18 @@
     }
 
     // ============================
-    //  HISTÓRICO (opcional) — mantido igual ao seu
+    //  HISTÓRICO (opcional)
     // ============================
     function opMetaFrom(r) {
-      const raw = (r.operacao ?? r.tipo ?? '').toString().trim();
+      const raw  = (r.operacao ?? r.tipo ?? '').toString().trim();
       const tipo = raw.toUpperCase();
 
       const isTS = (tipo === 'TS') || (/TRANSFER/i.test(tipo) && /ORIG/i.test(tipo));
       const isTE = (tipo === 'TE') || (/TRANSFER/i.test(tipo) && /DEST/i.test(tipo));
 
-      if (isTS) return { code: 'TS', label: 'Transferência', arrow: '↘', cls: 'text-danger', badge: 'bg-danger' };
+      if (isTS) return { code: 'TS', label: 'Transferência', arrow: '↘', cls: 'text-danger',  badge: 'bg-danger' };
       if (isTE) return { code: 'TE', label: 'Transferência', arrow: '↗', cls: 'text-success', badge: 'bg-success' };
-
-      if (tipo === 'S' || /SA[IÍ]DA/i.test(tipo)) return { code: 'S', label: 'Saída', arrow: '', cls: 'text-body', badge: 'bg-secondary' };
+      if (tipo === 'S' || /SA[IÍ]DA/i.test(tipo)) return { code: 'S', label: 'Saída',   arrow: '', cls: 'text-body', badge: 'bg-secondary' };
       return { code: 'E', label: 'Entrada', arrow: '', cls: 'text-body', badge: 'bg-secondary' };
     }
     function renderOperacao(r) {
@@ -1115,7 +1085,7 @@
           <td>${r.local ?? '-'}</td>
           <td>${r.id_unico ?? r.noteiro_id ?? '-'}</td>
           <td class="text-end">${(r.entrada != null) ? nf3.format(+r.entrada) : ''}</td>
-          <td class="text-end">${(r.saida != null) ? nf3.format(+r.saida) : ''}</td>
+          <td class="text-end">${(r.saida   != null) ? nf3.format(+r.saida)   : ''}</td>
         `;
         frg.appendChild(tr);
       });
@@ -1139,17 +1109,17 @@
       const nId = (noteiro_id || '').toString().trim();
       HIST.noteiroMode = !!nId;
 
-      HIST.page = Math.max(1, parseInt(page || HIST.page || 1, 10) || 1);
+      HIST.page     = Math.max(1, parseInt(page     || HIST.page     || 1,  10) || 1);
       HIST.per_page = Math.max(1, parseInt(per_page || HIST.per_page || 50, 10) || 50);
 
       const hUrl = cacheBuster(new URL(resolveUrl(R.historicoProduto)));
       if (produto_id) hUrl.searchParams.set('produto_id', produto_id);
-      if (nId) hUrl.searchParams.set('noteiro_id', nId);
-      if (dt_ini) hUrl.searchParams.set('dt_ini', dt_ini);
-      if (dt_fim) hUrl.searchParams.set('dt_fim', dt_fim);
+      if (nId)        hUrl.searchParams.set('noteiro_id', nId);
+      if (dt_ini)     hUrl.searchParams.set('dt_ini', dt_ini);
+      if (dt_fim)     hUrl.searchParams.set('dt_fim', dt_fim);
 
       if (!HIST.noteiroMode) {
-        hUrl.searchParams.set('page', String(HIST.page));
+        hUrl.searchParams.set('page',     String(HIST.page));
         hUrl.searchParams.set('per_page', String(HIST.per_page));
       }
 
@@ -1175,15 +1145,15 @@
         renderHistorico(hj.historico || []);
 
         if (HIST.noteiroMode) {
-          HIST.page = 1;
+          HIST.page      = 1;
           HIST.last_page = 1;
-          HIST.total = (hj.historico || []).length;
+          HIST.total     = (hj.historico || []).length;
         } else {
-          const pg = hj.pagination || {};
-          HIST.page = parseInt(pg.page || HIST.page, 10) || 1;
-          HIST.per_page = parseInt(pg.per_page || HIST.per_page, 10) || HIST.per_page;
-          HIST.total = parseInt(pg.total || 0, 10) || 0;
-          HIST.last_page = parseInt(pg.last_page || 1, 10) || 1;
+          const pg      = hj.pagination || {};
+          HIST.page      = parseInt(pg.page      || HIST.page,      10) || 1;
+          HIST.per_page  = parseInt(pg.per_page  || HIST.per_page,  10) || HIST.per_page;
+          HIST.total     = parseInt(pg.total     || 0,              10) || 0;
+          HIST.last_page = parseInt(pg.last_page || 1,              10) || 1;
         }
         updateHistPagerUI();
       } catch (e) {
@@ -1194,44 +1164,35 @@
 
     if ($histPrev.length) {
       $histPrev.on('click.tp', async () => {
-        if (!HIST_ENABLED) return;
-        if (HIST.noteiroMode || HIST.page <= 1) return;
+        if (!HIST_ENABLED || HIST.noteiroMode || HIST.page <= 1) return;
         await loadHistoricoPage({
-          page: HIST.page - 1,
-          per_page: HIST.per_page,
+          page: HIST.page - 1, per_page: HIST.per_page,
           produto_id: +($produtoId.val() || 0),
           noteiro_id: ($noteiroFiltroId.val() || $noteiroFiltroInput.val() || '').toString().trim(),
-          dt_ini: $dtIni.val() || '',
-          dt_fim: $dtFim.val() || ''
+          dt_ini: $dtIni.val() || '', dt_fim: $dtFim.val() || ''
         });
       });
     }
     if ($histNext.length) {
       $histNext.on('click.tp', async () => {
-        if (!HIST_ENABLED) return;
-        if (HIST.noteiroMode || HIST.page >= HIST.last_page) return;
+        if (!HIST_ENABLED || HIST.noteiroMode || HIST.page >= HIST.last_page) return;
         await loadHistoricoPage({
-          page: HIST.page + 1,
-          per_page: HIST.per_page,
+          page: HIST.page + 1, per_page: HIST.per_page,
           produto_id: +($produtoId.val() || 0),
           noteiro_id: ($noteiroFiltroId.val() || $noteiroFiltroInput.val() || '').toString().trim(),
-          dt_ini: $dtIni.val() || '',
-          dt_fim: $dtFim.val() || ''
+          dt_ini: $dtIni.val() || '', dt_fim: $dtFim.val() || ''
         });
       });
     }
     if ($histPerPg.length) {
       $histPerPg.on('change.tp', async () => {
-        if (!HIST_ENABLED) return;
-        if (HIST.noteiroMode) return;
+        if (!HIST_ENABLED || HIST.noteiroMode) return;
         const per = parseInt($histPerPg.val() || '50', 10) || 50;
         await loadHistoricoPage({
-          page: 1,
-          per_page: per,
+          page: 1, per_page: per,
           produto_id: +($produtoId.val() || 0),
           noteiro_id: ($noteiroFiltroId.val() || $noteiroFiltroInput.val() || '').toString().trim(),
-          dt_ini: $dtIni.val() || '',
-          dt_fim: $dtFim.val() || ''
+          dt_ini: $dtIni.val() || '', dt_fim: $dtFim.val() || ''
         });
       });
     }
@@ -1246,27 +1207,18 @@
       }
 
       if (!R.depositos) return;
-      const url = resolveUrl(R.depositos) + '?_=' + Date.now();
+      const url  = resolveUrl(R.depositos) + '?_=' + Date.now();
       const deps = await $.get(url);
 
       const optsOrigem = ['<option value="">Selecione...</option>']
         .concat((deps || []).map(d => `<option value="${d.id}">${d.nome}</option>`))
         .join('');
 
-      // ✅ DESTINO: Dep 7 bloqueado; Dep 4 permitido (mas só galp exc)
       const optsDestino = ['<option value="">Selecione...</option>']
         .concat((deps || []).map(d => {
           const id = parseInt(d.id, 10);
-
-          if (id === 7) {
-            return `<option value="${d.id}" disabled>${d.nome} — (Consumo)</option>`;
-          }
-
-          if (id === destinoExc.dep) {
-            return `<option value="${d.id}">${d.nome} — (Somente Galpão ${destinoExc.galp})</option>`;
-          }
-
-          // outros consumo: pode aparecer, mas será bloqueado na UI/validação
+          if (id === 7) return `<option value="${d.id}" disabled>${d.nome} — (Consumo)</option>`;
+          if (id === destinoExc.dep) return `<option value="${d.id}">${d.nome} — (Somente Galpão ${destinoExc.galp})</option>`;
           return `<option value="${d.id}">${d.nome}</option>`;
         }))
         .join('');
@@ -1287,10 +1239,9 @@
         $sel.html('<option value="">Selecione o depósito...</option>');
         return;
       }
-      const url = replaceId(R.galpoesPorDepositoTpl, depId);
-      let rows = await $.get(resolveUrl(url) + (url.includes('?') ? '&' : '?') + '_=' + Date.now());
+      const url  = replaceId(R.galpoesPorDepositoTpl, depId);
+      let rows   = await $.get(resolveUrl(url) + (url.includes('?') ? '&' : '?') + '_=' + Date.now());
 
-      // ✅ Se destino é Dep EXCEÇÃO, filtra para somente galpões permitidos (ex: 14)
       if (opts.onlyAllowed && parseInt(depId, 10) === destinoExc.dep) {
         const allowed = DESTINO_EXCECOES[destinoExc.dep] || [];
         rows = (rows || []).filter(g => allowed.includes(parseInt(g.id, 10)));
@@ -1310,7 +1261,7 @@
           : '<option value="">Selecione o galpão...</option>');
         return;
       }
-      const url = replaceId(R.locaisPorGalpaoTpl, galpId);
+      const url  = replaceId(R.locaisPorGalpaoTpl, galpId);
       const rows = await $.get(resolveUrl(url) + (url.includes('?') ? '&' : '?') + '_=' + Date.now());
 
       $sel.html(
@@ -1322,9 +1273,10 @@
     }
 
     function isComboIgual() {
-      const o = { dep: $depOrigem.val(), galp: $galpOrigem.val(), loc: $endOrigem.val() };
+      const o = { dep: $depOrigem.val(),  galp: $galpOrigem.val(),  loc: $endOrigem.val()  };
       const d = { dep: $depDestino.val(), galp: $galpDestino.val(), loc: $endDestino.val() };
-      return o.dep && o.galp && o.loc && d.dep && d.galp && d.loc && o.dep === d.dep && o.galp === d.galp && o.loc === d.loc;
+      return o.dep && o.galp && o.loc && d.dep && d.galp && d.loc &&
+             o.dep === d.dep && o.galp === d.galp && o.loc === d.loc;
     }
 
     function evitarMesmoEndereco($changedSel) {
@@ -1352,11 +1304,9 @@
       if (isComboIgual()) $endDestino.val('');
     });
 
-    // ✅ DESTINO: Dep 7 bloqueia; Dep 4 permitido (mas só Galp exceção)
     $depDestino.on('change.tp', async () => {
       const dep = parseInt($depDestino.val() || 0, 10);
 
-      // dep 7: trava
       if (dep === 7) {
         applyDestinoConsumoUI();
         msgError(motivoBloqueioDestino(dep, 0, DEPOSITOS_CONSUMO, destinoExc));
@@ -1365,7 +1315,6 @@
         return;
       }
 
-      // depósitos de consumo (exceto dep4): avisa mas deixa o usuário ver o porquê (e o botão ficará desabilitado)
       if (dep && DEPOSITOS_CONSUMO.includes(dep) && dep !== destinoExc.dep) {
         applyDestinoConsumoUI();
         msgInfo(motivoBloqueioDestino(dep, 0, DEPOSITOS_CONSUMO, destinoExc));
@@ -1380,10 +1329,9 @@
     });
 
     $galpDestino.on('change.tp', async () => {
-      const dep  = parseInt($depDestino.val() || 0, 10);
+      const dep  = parseInt($depDestino.val()  || 0, 10);
       const galp = parseInt($galpDestino.val() || 0, 10);
 
-      // dep exceção: se tentar fora, zera e avisa (segurança extra)
       if (dep === destinoExc.dep && galp && isDestinoBloqueado(dep, galp)) {
         msgError(motivoBloqueioDestino(dep, galp, DEPOSITOS_CONSUMO, destinoExc));
         $galpDestino.val('');
@@ -1409,8 +1357,8 @@
       const avail  = Number($(this).data('avail') || 0);
       if (avail <= 0) return;
 
-      if (depId)  { $depOrigem.val(String(depId)); await carregarGalpoes(depId, $galpOrigem); }
-      if (galpId) { $galpOrigem.val(String(galpId)); await carregarLocais(galpId, $endOrigem, false); }
+      if (depId)  { $depOrigem.val(String(depId));   await carregarGalpoes(depId,  $galpOrigem); }
+      if (galpId) { $galpOrigem.val(String(galpId)); await carregarLocais(galpId,  $endOrigem, false); }
       if (endId)  { $endOrigem.val(String(endId)); }
 
       refreshNoteirosEndereco();
@@ -1440,7 +1388,7 @@
     // ============================
     //  BUSCAR (resumo + histórico)
     // ============================
-    function lockBtn($btn) { $btn.prop('disabled', true).data('__locked', true); }
+    function lockBtn($btn)   { $btn.prop('disabled', true).data('__locked', true); }
     function unlockBtn($btn) { $btn.prop('disabled', false).data('__locked', false); }
 
     $btnBuscar.on('click.tp', async () => {
@@ -1449,7 +1397,7 @@
       let noteiroId = ($noteiroFiltroId.val() || '').toString().trim();
       if (!noteiroId && ($noteiroFiltroInput.val() || '').trim()) noteiroId = $noteiroFiltroInput.val().trim();
 
-      lastSearchNoteiroId = noteiroId || '';
+      lastSearchNoteiroId       = noteiroId || '';
       lastSearchNoteiroHasStock = false;
 
       if (!pid && ($busca.val() || '').trim()) {
@@ -1467,14 +1415,14 @@
       }
 
       if (!pid && !noteiroId) return msgError('Selecione um produto OU informe um ID único válido.');
-      if (!R.resumoProduto) return msgError('Rota resumoProduto não configurada.');
+      if (!R.resumoProduto)   return msgError('Rota resumoProduto não configurada.');
 
       resumoReqCtrl?.abort?.();
       histReqCtrl?.abort?.();
 
       const url = cacheBuster(new URL(resolveUrl(R.resumoProduto)));
-      if (pid) url.searchParams.set('produto_id', pid);
-      if (noteiroId) url.searchParams.set('noteiro_id', noteiroId);
+      if (pid)        url.searchParams.set('produto_id', pid);
+      if (noteiroId)  url.searchParams.set('noteiro_id', noteiroId);
       if ($dtIni.val()) url.searchParams.set('dt_ini', $dtIni.val());
       if ($dtFim.val()) url.searchParams.set('dt_fim', $dtFim.val());
 
@@ -1508,10 +1456,12 @@
           $('#resumo_produto_nome').text(produtoNome);
         }
         $('#resumo_total_enderecos').text(rows.length || 0);
-        if (j.totais_resumo) setFooterTotalsFromResumo(j.totais_resumo);
-        else setFooterTotalsFromResumo({ ent_e: 0, ent_te: 0, sai_s: 0, sai_ts: 0, reservado: 0, disponivel: 0 });
 
-        $('#dep8_hint').toggleClass('d-none', !j.show_dep_hint);
+        // ✅ Usa j.totais — campo unificado (sem totais_resumo / totais_gerais)
+        setFooterTotalsFromResumo(j.totais || TOTAIS_ZERO);
+
+        // ✅ #dep8_hint removido do response — mantém sempre oculto
+        $('#dep8_hint').addClass('d-none');
 
         if (lastSearchNoteiroId) {
           lastSearchNoteiroHasStock = rows.some(r => (+r.saldo_disponivel || 0) > 0);
@@ -1522,12 +1472,11 @@
         applyDestinoConsumoUI();
 
         if (HIST_ENABLED) {
-          HIST.page = 1;
+          HIST.page     = 1;
           HIST.per_page = parseInt($histPerPg.val() || String(HIST.per_page || 50), 10) || 50;
 
           await loadHistoricoPage({
-            page: 1,
-            per_page: HIST.per_page,
+            page: 1, per_page: HIST.per_page,
             produto_id: (j?.produto?.id || pid),
             noteiro_id: noteiroId,
             dt_ini: $dtIni.val() || '',
@@ -1542,7 +1491,7 @@
           console.error(err);
           $tblResumoBody.html('<tr><td colspan="8" class="text-center text-danger">Falha ao carregar resumo.</td></tr>');
           if (HIST_ENABLED) $tblHistBody.html('<tr><td colspan="9" class="text-center text-danger">Falha ao carregar histórico.</td></tr>');
-          setFooterTotalsFromResumo({ ent_e: 0, ent_te: 0, sai_s: 0, sai_ts: 0, reservado: 0, disponivel: 0 });
+          setFooterTotalsFromResumo(TOTAIS_ZERO);
           $('#dep8_hint').addClass('d-none');
           if ($histPager.length) $histPager.hide();
           PROD_HAS_UNICO = false;
@@ -1562,7 +1511,7 @@
       PROD_HAS_UNICO = false;
       resetNoteiros();
 
-      lastSearchNoteiroId = '';
+      lastSearchNoteiroId       = '';
       lastSearchNoteiroHasStock = false;
 
       $cardResumo.addClass('d-none');
@@ -1576,7 +1525,7 @@
       $('#produto_chip').html('');
       setProdutoImg('');
 
-      setFooterTotalsFromResumo({ ent_e: 0, ent_te: 0, sai_s: 0, sai_ts: 0, reservado: 0, disponivel: 0 });
+      setFooterTotalsFromResumo(TOTAIS_ZERO);
       applyQtdMode();
       applyDestinoConsumoUI();
     }
@@ -1595,10 +1544,9 @@
       try {
         if (!R.store) throw new Error('Rota store não configurada.');
 
-        const depD  = parseInt($depDestino.val() || 0, 10);
+        const depD  = parseInt($depDestino.val()  || 0, 10);
         const galpD = parseInt($galpDestino.val() || 0, 10);
 
-        // ✅ valida destino (Dep 7 bloqueado; Dep 4 só Galp exceção; outros consumo bloqueado)
         if (!depD) throw new Error('Selecione o depósito de DESTINO.');
         if (depD === 7) throw new Error(motivoBloqueioDestino(depD, galpD, DEPOSITOS_CONSUMO, destinoExc));
         if (DEPOSITOS_CONSUMO.includes(depD)) {
@@ -1621,27 +1569,27 @@
         if (dtMovVal > todayStr()) throw new Error('A data de transferência não pode ser futura.');
 
         const selectedNoteiros = ($noteiroModal.val() || []);
-        const noteiroIds = Array.isArray(selectedNoteiros) ? selectedNoteiros : (selectedNoteiros ? [selectedNoteiros] : []);
-        const noteiroCount = noteiroIds.length;
+        const noteiroIds       = Array.isArray(selectedNoteiros) ? selectedNoteiros : (selectedNoteiros ? [selectedNoteiros] : []);
+        const noteiroCount     = noteiroIds.length;
 
         if (PROD_HAS_UNICO && noteiroCount <= 0) {
           throw new Error('Este produto possui ID único. Selecione um ou mais ID únicos para efetivar a transferência.');
         }
 
         const payload = {
-          produto_id: +($('#produto_id').val() || 0),
-          endereco_origem: +($('#end_origem').val() || 0),
-          endereco_destino: +($('#end_destino').val() || 0),
-          galpao_origem_id: +($('#galpao_origem').val() || 0),
+          produto_id:        +($('#produto_id').val()     || 0),
+          endereco_origem:   +($('#end_origem').val()     || 0),
+          endereco_destino:  +($('#end_destino').val()    || 0),
+          galpao_origem_id:  +($('#galpao_origem').val()  || 0),
           galpao_destino_id: +($('#galpao_destino').val() || 0),
-          qtd: parseFloat(String($('#qtd').val() || '0').replace(',', '.')) || 0,
-          obs: obsFinal,
-          data_movimento: dtMovVal,
-          noteiro_ids: noteiroIds
+          qtd:               parseFloat(String($('#qtd').val() || '0').replace(',', '.')) || 0,
+          obs:               obsFinal,
+          data_movimento:    dtMovVal,
+          noteiro_ids:       noteiroIds
         };
 
-        if (!payload.produto_id) throw new Error('Selecione um produto.');
-        if (!payload.endereco_origem && !payload.galpao_origem_id) throw new Error('Informe a ORIGEM (local ou galpão).');
+        if (!payload.produto_id)                                     throw new Error('Selecione um produto.');
+        if (!payload.endereco_origem  && !payload.galpao_origem_id)  throw new Error('Informe a ORIGEM (local ou galpão).');
         if (!payload.endereco_destino && !payload.galpao_destino_id) throw new Error('Informe o DESTINO (local ou galpão).');
 
         if (noteiroCount > 0) {
@@ -1661,13 +1609,15 @@
           throw new Error('Observação muito longa (máx. 500 caracteres).');
         }
 
-        const mesmaLocal = payload.endereco_origem && payload.endereco_destino && (payload.endereco_origem === payload.endereco_destino);
+        const mesmaLocal = payload.endereco_origem && payload.endereco_destino &&
+                           (payload.endereco_origem === payload.endereco_destino);
         if (mesmaLocal) throw new Error('Origem e destino precisam ser diferentes.');
 
         const comboIgual = (function () {
-          const o = { dep: $depOrigem.val(), galp: $galpOrigem.val(), loc: $endOrigem.val() };
+          const o = { dep: $depOrigem.val(),  galp: $galpOrigem.val(),  loc: $endOrigem.val()  };
           const d = { dep: $depDestino.val(), galp: $galpDestino.val(), loc: $endDestino.val() };
-          return o.dep && o.galp && o.loc && d.dep && d.galp && d.loc && o.dep === d.dep && o.galp === d.galp && o.loc === d.loc;
+          return o.dep && o.galp && o.loc && d.dep && d.galp && d.loc &&
+                 o.dep === d.dep && o.galp === d.galp && o.loc === d.loc;
         })();
         if (comboIgual) throw new Error('Destino não pode ser exatamente igual à origem.');
 
@@ -1755,7 +1705,7 @@
   $(function () {
     if ($('#busca_produto').length) {
       carregado = true;
-      BOUND = false;
+      BOUND     = false;
       bindInsideUnified();
       return;
     }
@@ -1763,7 +1713,7 @@
     const TARGET = getTargetSelector();
     if (TARGET && R.index) {
       carregado = false;
-      BOUND = false;
+      BOUND     = false;
       loadParcial(false);
     }
   });
@@ -1771,7 +1721,7 @@
   window.reloadTransferencias = () => {
     const TARGET = getTargetSelector();
     if (TARGET && R.index) {
-      BOUND = false;
+      BOUND     = false;
       carregado = false;
       loadParcial(true);
     } else {
@@ -1779,5 +1729,6 @@
       bindInsideUnified();
     }
   };
+  
 
 })(jQuery, window, document);
